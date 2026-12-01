@@ -10,6 +10,7 @@
 <?!= include('Estilos1'); ?>
 <?!= include('Estilos2'); ?>
 <?!= include('Estilos3'); ?>
+<?!= include('Estilos4'); ?>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script>if(window["pdfjsLib"]){pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";}</script>
 <body>
@@ -20,7 +21,7 @@
     <input type="file" id="v2File" multiple accept=".xlsx,.xls,.pdf,.json" style="display:none" onchange="v2CargarArchivos(this)">
     <button class="loadbtn" style="display:none" onclick="facWizOpen()">Cargar facturas</button>
     <div class="corte">
-      <b id="verTag">v2.13.2</b>
+      <b id="verTag">v2.20</b>
     </div>
   </header>
 
@@ -167,6 +168,9 @@
 <?!= include('Motor18'); ?>
 <?!= include('Motor19'); ?>
 <?!= include('Motor20'); ?>
+<?!= include('Motor21'); ?>
+<?!= include('Motor22'); ?>
+<?!= include('Motor23'); ?>
 
 </body>
 </html>

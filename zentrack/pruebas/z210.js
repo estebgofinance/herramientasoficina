@@ -29,7 +29,7 @@ async function malFormado(fx){ const z=await JSZip.loadAsync(fs.readFileSync(fx)
     if(u.includes('datos.gov.co')) return trmOk?r.fulfill({body:JSON.stringify([{valor:'3500.25',unidad:'COP',vigenciadesde:'2026-10-30T00:00:00.000',vigenciahasta:'2026-11-03T00:00:00.000'},{valor:'3490',unidad:'COP',vigenciadesde:'2026-10-29T00:00:00.000',vigenciahasta:'2026-10-29T00:00:00.000'}]),contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'}}):r.fulfill({status:503,body:''});
     if(u.startsWith('http'))return r.fulfill({body:'',contentType:'text/javascript'});return r.continue();});
   await p.goto('file://'+__dirname+'/ASM4.html'); await p.waitForTimeout(400);
-  ok('versión v2.13.2 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.13.2'));
+  ok('versión v2.20 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.20'));
   await p.evaluate(s=>{applyState(JSON.parse(s));refreshAll();},fs.readFileSync(__dirname+'/RESP.json','utf8'));
   ok('un estado viejo abre sin TRM oficial guardada',await p.evaluate(()=>typeof TRMOF==='object'&&Object.keys(TRMOF).length===0));
   await p.evaluate(()=>navTo('config')); await p.waitForTimeout(100);
@@ -72,25 +72,28 @@ async function malFormado(fx){ const z=await JSZip.loadAsync(fs.readFileSync(fx)
   /* ---- PDF y Excel con el diálogo ---- */
   const dl1=await p.evaluate(()=>{ ecPDF('Solenium'); const s=document.getElementById('neDlg'); if(!s) return null;
     return {on:+(s.querySelector('[data-w].on')||{}).dataset.w, trm:s.querySelector('#neTrm').value, res:s.querySelector('#neRes').textContent}; });
-  ok('a Solenium, el botón PDF primero pregunta la semana (viernes: la siguiente) y trae la TRM oficial',!!dl1&&dl1.on===1&&dl1.trm==='3,500.25'&&/Necesidad/.test(dl1.res));
+  ok('a Solenium, el botón PDF primero pregunta si va la necesidad (viernes: la semana siguiente) y trae la TRM oficial',!!dl1&&dl1.on===1&&dl1.trm==='3,500.25'&&/Necesitamos/.test(dl1.res));
   await p.evaluate(()=>document.querySelector('#neDlg [data-w="0"]').click());
   const [pop]=await Promise.all([p.waitForEvent('popup'),p.evaluate(()=>document.querySelector('#neDlg [data-r="1"]').click())]);
   await pop.waitForLoadState(); const ph=await pop.content(); await pop.close();
-  ok('el PDF trae el estado de cuenta y la hoja "Necesidad de efectivo" de esta semana, con la TRM',/Lo que vence, fecha a fecha/.test(ph)&&/<h1>Necesidad de efectivo<\/h1>/.test(ph)&&/Semana del 26 de octubre al 1 de noviembre de 2026/.test(ph)&&/TRM 3,500.25 oficial/.test(ph)&&/Cómo se abona en el estado de cuenta/.test(ph));
-  ok('la hoja va en página aparte, con los pagos por grupo y lo ya girado',/class="ne"/.test(ph)&&/Proveedores en China|Nómina y gastos fijos/.test(ph)&&/Ya girado por Solenium/.test(ph));
+  ok('el PDF trae el estado de cuenta y la hoja "Necesidad de efectivo" de esta semana, con la TRM',/Lo que vence, fecha a fecha/.test(ph)&&/<h1>Necesidad de efectivo<\/h1>/.test(ph)&&/Semana del 26 de octubre al 1 de noviembre de 2026/.test(ph)&&/TRM 3,500.25 oficial/.test(ph)&&/Cómo se abona en su estado de cuenta/.test(ph));   /* v2.19: la hoja nueva, en pesos y en dólares */
+  ok('la hoja va en página aparte, con los pagos por grupo y sin lo ya girado (v2.19.1: solo lo que falta)',/class="ne ne3"/.test(ph)&&/Proveedores en China|Nómina y gastos fijos/.test(ph)&&!/ya girado esta semana/.test(ph));
   await p.evaluate(()=>{ ecPDF('Solenium'); document.querySelector('#neDlg [data-w="-1"]').click(); });
   const [pop2]=await Promise.all([p.waitForEvent('popup'),p.evaluate(()=>document.querySelector('#neDlg [data-r="1"]').click())]);
   await pop2.waitForLoadState(); const ph2=await pop2.content(); await pop2.close();
   ok('"Sin hoja" baja solo el estado de cuenta',/Lo que vence, fecha a fecha/.test(ph2)&&!/Necesidad de efectivo/.test(ph2));
-  const man=await p.evaluate(()=>{ ecExcel('Solenium'); const s=document.getElementById('neDlg'); s.querySelector('[data-w="1"]').click(); const i=s.querySelector('#neTrm'); i.value='3,600'; i.dispatchEvent(new Event('input'));
+  /* v2.19: el Excel sale sin la necesidad y sin preguntar; la TRM a mano se prueba en el diálogo del PDF */
+  const man=await p.evaluate(()=>{ ecPDF('Solenium'); const s=document.getElementById('neDlg'); s.querySelector('[data-w="1"]').click(); const i=s.querySelector('#neTrm'); i.value='3,600'; i.dispatchEvent(new Event('input')); i.dispatchEvent(new Event('change'));
     return {f:s.querySelector('#neTrmF').textContent}; });
-  const [dl]=await Promise.all([p.waitForEvent('download',{timeout:20000}),p.evaluate(()=>document.querySelector('#neDlg [data-r="1"]').click())]);
+  const [pop3]=await Promise.all([p.waitForEvent('popup'),p.evaluate(()=>document.querySelector('#neDlg [data-r="1"]').click())]);
+  await pop3.waitForLoadState(); const ph3=await pop3.content(); await pop3.close();
+  ok('con la semana siguiente y la TRM escrita a mano, el PDF las trae',/Semana del 2 al 8 de noviembre de 2026/.test(ph3)&&/TRM 3,600.00 escrita a mano/.test(ph3)&&man.f==='Escrita a mano');
+  ok('la TRM escrita a mano queda guardada como tal',await p.evaluate(()=>TRMOF['2026-10-30'].v===3600&&TRMOF['2026-10-30'].f==='mano'));
+  const [dl]=await Promise.all([p.waitForEvent('download',{timeout:20000}),p.evaluate(()=>ecExcel('Solenium'))]);
   const fx=path.join(__dirname,'_z210.xlsx'); await dl.saveAs(fx); const mal=await malFormado(fx); const wb=new ExcelJS.Workbook(); await wb.xlsx.readFile(fx); fs.unlinkSync(fx);
   ok('Excel lo puede abrir (piezas en el orden del formato)'+(mal.length?' · '+mal.join(' | '):''),mal.length===0);
-  const hs=wb.worksheets.map(w=>w.name), ws=wb.getWorksheet('Necesidad de efectivo');
-  ok('el Excel trae la hoja "Necesidad de efectivo" al final ('+hs.join(', ')+')',hs[0]==='Estado de cuenta'&&hs[hs.length-1]==='Necesidad de efectivo');
-  ok('en el Excel va la semana siguiente con la TRM escrita a mano',!!ws&&/Semana del 2 al 8 de noviembre de 2026/.test(ws.getCell('A3').value)&&/TRM 3,600.00 escrita a mano/.test(ws.getCell('A3').value)&&man.f==='Escrita a mano');
-  ok('la TRM escrita a mano queda guardada como tal',await p.evaluate(()=>TRMOF['2026-10-30'].v===3600&&TRMOF['2026-10-30'].f==='mano'));
+  const hs=wb.worksheets.map(w=>w.name);
+  ok('el Excel sale sin preguntar y sin la hoja de necesidad ('+hs.join(', ')+')',hs[0]==='Resumen'&&hs.includes('Minigranjas')&&!hs.includes('Necesidad de efectivo')&&await p.evaluate(()=>!document.getElementById('neDlg')));
   ok('un cliente que no es del grupo baja directo, sin diálogo',await p.evaluate(()=>{ const o=window.open; let abierto=false; window.open=()=>{ abierto=true; return null; }; ecPDF('Enexa S.A.S'); window.open=o; return abierto&&!document.getElementById('neDlg'); }));
   trmOk=false;
   const sin=await p.evaluate(async()=>{ TRMOF={}; const r=await _neTrmTraer().then(()=>'ok').catch(()=>'falla'); ecPDF('Solenium'); await new Promise(z=>setTimeout(z,300));

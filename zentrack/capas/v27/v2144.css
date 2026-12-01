@@ -1,0 +1,4 @@
+/* v2.14.4 · Plan de pagos de Magnum y TIBA por semana */
+.z2144-plan table td{vertical-align:top}
+.z2144-plan .z2144-pag td{background:var(--z-ok-s)}
+.z2144-plan .z2144-tot td{border-top:2px solid var(--ink);font-weight:700}

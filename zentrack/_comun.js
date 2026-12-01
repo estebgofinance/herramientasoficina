@@ -15,6 +15,17 @@ function buscarPython() {
     const r = correr(c + ' --version', {silencio: true});
     if (r.ok && /Python 3/.test(r.salida)) return {cmd: c, version: r.salida};
   }
+  /* si no está en el PATH (perfil de Windows nuevo, ventana vieja), lo busca donde lo deja el instalador de Python */
+  if (WIN && process.env.LOCALAPPDATA) {
+    const base = path.join(process.env.LOCALAPPDATA, 'Python');
+    const dirs = fs.existsSync(base) ? fs.readdirSync(base).filter(d => /^pythoncore-3/.test(d)).sort().reverse() : [];
+    for (const d of dirs) {
+      const exe = path.join(base, d, 'python.exe');
+      if (!fs.existsSync(exe)) continue;
+      const r = correr('"' + exe + '" --version', {silencio: true});
+      if (r.ok && /Python 3/.test(r.salida)) return {cmd: '"' + exe + '"', version: r.salida};
+    }
+  }
   return null;
 }
 /* clasp: si npm lo instaló pero esta ventana no ve el PATH nuevo, lo busca donde npm lo deja */

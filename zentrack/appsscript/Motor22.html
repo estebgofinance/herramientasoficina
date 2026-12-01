@@ -1,0 +1,553 @@
+<script>
+
+/* ===================================================================
+   v2.16.2 · Actualización preparada: mover cuotas de fecha
+   Esteban (23-nov-2026): "los shelters de Enexa proyecta pago 1 este viernes" (27-nov, no el 20-nov).
+   - {tipo:'mover', nombre, cp, lineas:[{dest, cop | m, de, a}]}: en el acuerdo vigente, la cuota con ese concepto, ese monto y
+     fecha "de" pasa a la fecha "a" (_v3LinSet: el mismo acuerdo, con su nota en el historial, como "Mover" en Planes).
+     Si no la encuentra (ya se movió, o la cambiaste a mano), no hace nada.
+   Estado: no agrega llaves.
+   =================================================================== */
+function _ztpMover(paso){ const c=_v3Cp(paso.cp); if(!c||c.act==='base'){ _z2141Nota(paso,'no se movió: '+(c?c.n+' no tiene acuerdo propio':'no encontré la contraparte')); return false; }
+  let n=0;
+  (paso.lineas||[]).forEach(Q=>{ const l=_v3Lin(c,c.act).find(y=>y.f===Q.de&&(y.c||'')===Q.dest&&(Q.cop!=null?Math.round(+y.cop||0)===Math.round(+Q.cop):Math.abs((+y.m||0)-(+Q.m||0))<0.005));
+    if(!l||!Q.a) return; _v3LinSet(c,c.act,l.id,'f',Q.a); n++; });
+  return n>0; }
+const _ztpUnoAntes2162=_ztpUno;
+_ztpUno=async function(P,hecho){ const L=(P&&P.pasos)||[]; if(!L.some(p=>p.tipo==='mover')) return _ztpUnoAntes2162.apply(this,arguments);
+  L.filter(p=>p.tipo==='mover').forEach(p=>{ _ztpMover(p); hecho.push(p.nombre); });
+  return _ztpUnoAntes2162.call(this,Object.assign({},P,{pasos:L.filter(p=>p.tipo!=='mover')}),hecho); };
+/* ===================================================================
+   v2.16.3 · Actualización preparada: ajustar un acuerdo de cobro con lo que de verdad llegó
+   Esteban (23-nov-2026): "toda esa proyección [su tabla de Solenium]; déjame en limpio el de la semana pasada (19-nov):
+   de la semana pasada me dieron solo [monto]. Actualiza el plan de pagos" — y lo que quedaron debiendo pasa a esta semana.
+   - {tipo:'ajustePlan', nombre, cp, quitar:[{f,dest,m}], cambiar:[{f,dest,m|cop, nuevo:{m?, f?, dest?}}], agregar:[{f,dest,m|cop}],
+      abono:{fecha, usd, desde, hasta, nota}}
+     · quitar: borra esa cuota (fecha, concepto y monto exactos), con su nota "quitada".
+     · cambiar: a esa cuota le cambia monto, fecha o concepto (mismo acuerdo, con nota).
+     · agregar: cuotas nuevas (no repite una con la misma fecha y concepto).
+     · abono: lo registra (como "Registrar abono") solo si ese cliente no tiene ya un abono de ese valor (±2 %) entre "desde" y "hasta".
+     Lo que no encuentra lo deja como está.
+   Estado: no agrega llaves.
+   =================================================================== */
+function _z2163Busca(c,Q){ return _v3Lin(c,c.act).find(y=>y.f===Q.f&&(y.c||'')===Q.dest&&(Q.cop!=null?Math.round(+y.cop||0)===Math.round(+Q.cop):Math.abs((+y.m||0)-(+Q.m||0))<0.005)); }
+function _ztpAjustePlan(paso){ const c0=_v3Cp(paso.cp); if(!c0||c0.act==='base'){ _z2141Nota(paso,'no se ajustó: '+(c0?c0.n+' no tiene acuerdo propio':'no encontré la contraparte')); return false; }
+  let n=0;
+  (paso.quitar||[]).forEach(Q=>{ const c=_v3Cp(paso.cp), l=_z2163Busca(c,Q); if(!l) return; _v3LinDel(c,c.act,l.id); n++; });
+  (paso.cambiar||[]).forEach(Q=>{ const c=_v3Cp(paso.cp), l=_z2163Busca(c,Q), N=Q.nuevo||{}; if(!l) return;
+    if(N.m!=null){ if(_z2132EsCop(l)) _v3LinSet(c,c.act,l.id,'cop',Math.round(+N.m)); else _v3LinSet(c,c.act,l.id,'m',_z213r2(+N.m)); }
+    if(N.dest!=null) _v3LinSet(c,c.act,l.id,'c',N.dest);
+    if(N.f) _v3LinSet(c,c.act,l.id,'f',N.f); n++; });
+  if((paso.agregar||[]).length){ const p={tipo:'cuotas',nombre:paso.nombre,cp:paso.cp,lineas:(paso.agregar||[]).map(a=>({f:a.f,dest:a.dest,m:a.m,cop:a.cop}))}; if(_ztpCuotas(p)) n++; }
+  const A=paso.abono; if(A&&+A.usd>0){ const c=_v3Cp(paso.cp);
+    const ya=(ECA||[]).some(a=>a.cliente===c.n&&!a.via&&(_ecFecha(a.fecha)||0)>=_p14D(A.desde)&&(_ecFecha(a.fecha)||0)<=_p14D(A.hasta)&&Math.abs((+a.usd||0)-(+A.usd))<=0.02*(+A.usd));
+    if(ya) _z2141Nota(paso,'el abono ya estaba registrado'); else if(z27Cobrar(c.id,{m:+A.usd,f:A.fecha,nota:A.nota||''})) n++; }
+  return n>0; }
+const _ztpUnoAntes2163=_ztpUno;
+_ztpUno=async function(P,hecho){ const L=(P&&P.pasos)||[]; if(!L.some(p=>p.tipo==='ajustePlan')) return _ztpUnoAntes2163.apply(this,arguments);
+  L.filter(p=>p.tipo==='ajustePlan').forEach(p=>{ _ztpAjustePlan(p); hecho.push(p.nombre); });
+  return _ztpUnoAntes2163.call(this,Object.assign({},P,{pasos:L.filter(p=>p.tipo!=='ajustePlan')}),hecho); };
+/* ===================================================================
+   v2.17 · Solenium en dos cuentas: Minigranjas y Extras
+   Esteban (24-nov-2026): "Todo lo que no sea esas estaciones de Cox, shelters, trackers y cosas de shelters o trackers
+   que salgan en el EC de Nexus (el order report) va en la cuenta de extras Solenium: ahí va el costo del túnel de
+   viento, Finkargo, préstamos y demás cosas así. Que cuando genere el EC de Sole salgan los dos discriminados y claros."
+   "La idea es que se pueda generar junto, pero que se maneje por separado."
+   - Solo el cliente del grupo (esInterno) tiene dos cuentas. Los demás clientes no cambian.
+   - Cuenta de cada línea (_z217CtaF): pedidos del order report (EQ) y estaciones Cox → Minigranjas; cargos (Finkargo,
+     túnel, préstamos) y cualquier otra línea suelta → Extras. "Pasar una línea" la cambia a mano (campo cta:
+     ECP[k].cta='ex' en un pedido; ECX[].cta='mg'|'ex' en una línea suelta). Lo nuevo con "+ producto" o "+ cargo" va a
+     la cuenta que estás viendo.
+   - Un abono se aplica dentro de una sola cuenta (ECA[].cta). Los de antes, sin cta, se aplicaron a pedidos: Minigranjas.
+     "Registrar abono" va a la cuenta que estás viendo. "Cobrado" en una cuota del plan va a Extras si la cuota dice
+     Finkargo, túnel, préstamo, cruce o extra; si no, a Minigranjas. El plan de cobro sigue siendo uno solo.
+   - Pantalla: arriba las dos cuentas con su saldo y vencido; abajo la cuenta escogida con lo suyo (totales, líneas,
+     abonos). PDF: resumen de las dos y luego cada cuenta completa. Excel: hoja Resumen y las hojas de cada cuenta.
+   - Finkargo: el fondo de garantías puede pagarse con el capital (op.fondoEn='capital'; selector en Debo › Finkargo).
+   - Actualización preparada: pasos "fink" (fondoEn y cuotas pagadas) y "ecLinea" (una línea suelta, sin repetir).
+   Estado: solo agrega campos (cta, fondoEn). Ninguna llave nueva.
+   =================================================================== */
+var Z217={vista:'mg',scope:null,forzar:null};
+function _z217Split(c){ return !!(c&&typeof esInterno==='function'&&esInterno(c)); }
+function _z217Nom(c,k){ return k==='ex'?'Extras '+c:'Minigranjas'; }
+function _z217CtaX(x){ if(!x) return 'mg'; if(x.cta==='mg'||x.cta==='ex') return x.cta; if(x.fink||x.tipo==='cargo') return 'ex';
+  return /estaci|\bcox\b/i.test((x.equipo||'')+' '+(x.pedido||''))?'mg':'ex'; }
+function _z217CtaK(k){ if(/^ecx/.test(k||'')) return _z217CtaX((ECX||[]).find(r=>r.id===k)); const r=ECP[k]; return r&&r.cta==='ex'?'ex':'mg'; }
+function _z217CtaF(f){ return f.tipo==='x'?_z217CtaX(f.x):((f.reg&&f.reg.cta==='ex')?'ex':'mg'); }
+function _z217CtaPlan(txt){ return /finkargo|t[uú]nel|pr[eé]stamo|cruce|extra/i.test(txt||'')?'ex':'mg'; }
+function _z217Con(s,fn){ const p=Z217.scope; Z217.scope=s; try{ return fn(); } finally{ Z217.scope=p; } }
+/* los abonos de una cuenta: lo que cada abono dejó en líneas de esa cuenta */
+function _z217Eca(c,s){ return (ECA||[]).map(a=>{ if(!a||a.cliente!==c) return a; const ap=a.aplicado||[];
+    if(!ap.length) return (a.cta||'mg')===s?a:null;
+    const mio=ap.filter(p=>_z217CtaK(p.k)===s), m=_r2(mio.reduce((t,p)=>t+(+p.monto||0),0));
+    if(m<0.005) return null; if(mio.length===ap.length) return a;
+    const r=m/((+a.usd||0)||m); return Object.assign({},a,{usd:m,cop:a.cop?Math.round(a.cop*r):a.cop,aplicado:mio}); }).filter(Boolean); }
+function _z217ConEca(c,s,fn){ const E=ECA; ECA=_z217Eca(c,s); try{ return _z217Con(s,fn); } finally{ ECA=E; } }
+function _z217Res(c){ const g=s=>_z217Con(s,()=>ecTotales(c)); return {mg:g('mg'),ex:g('ex'),tot:ecTotales(c)}; }
+
+/* ---- las líneas de la cuenta que se está mirando ---- */
+const _ecFilasAntes217=ecFilas;
+ecFilas=function(c){ const r=_ecFilasAntes217.apply(this,arguments), s=Z217.scope;
+  if(!s||!_z217Split(c)) return r;
+  return Object.assign({},r,{filas:r.filas.filter(f=>_z217CtaF(f)===s),sinPrecio:s==='mg'?r.sinPrecio:[]}); };
+
+/* ---- un abono se queda en su cuenta ---- */
+const _ecAbonoAplicarAntes217=ecAbonoAplicar;
+ecAbonoAplicar=function(c,a,soloK){ if(!_z217Split(c)||Z217.scope) return _ecAbonoAplicarAntes217.apply(this,arguments);
+  const s=(a&&(a.cta==='ex'||a.cta==='mg'))?a.cta:(soloK?_z217CtaK(soloK):(Z217.forzar||'mg'));
+  if(a) a.cta=s; return _z217Con(s,()=>_ecAbonoAplicarAntes217.call(this,c,a,soloK)); };
+const _fk271AplicarAntes217=_fk271Aplicar;
+_fk271Aplicar=function(c,a){ if(!_z217Split(c)) return _fk271AplicarAntes217.apply(this,arguments);
+  if(a) a.cta='mg'; return _z217Con('mg',()=>_fk271AplicarAntes217.call(this,c,a)); };
+const _ecAbonoAntes217=ecAbono;
+ecAbono=function(c){ if(!_z217Split(c)) return _ecAbonoAntes217.apply(this,arguments);
+  const p=Z217.forzar; Z217.forzar=Z217.vista==='ex'?'ex':'mg'; let r;
+  try{ r=_ecAbonoAntes217.apply(this,arguments); }catch(e){ Z217.forzar=p; throw e; }
+  if(r&&typeof r.then==='function') return r.finally(()=>{ Z217.forzar=p; });
+  Z217.forzar=p; return r; };
+const _z27CobrarAntes217=z27Cobrar;
+z27Cobrar=function(cpId,o){ const c=_v3Cp(cpId); if(!c||c.dir!=='c'||!_z217Split(c.n)) return _z27CobrarAntes217.apply(this,arguments);
+  let s=o&&(o.cta==='ex'||o.cta==='mg')?o.cta:null;
+  if(!s){ const id=(typeof Z2132!=='undefined'&&Z2132.cuota)||(o&&o.cuota)||null;
+    const l=id&&c.act!=='base'?_v3Lin(c,c.act).find(x=>x.id===id):null; s=l?_z217CtaPlan(l.c):'mg'; }
+  const p=Z217.forzar; Z217.forzar=s; try{ return _z27CobrarAntes217.apply(this,arguments); } finally{ Z217.forzar=p; } };
+
+/* ---- lo nuevo va a la cuenta que estás viendo ---- */
+function _z217NuevaX(c,o){ const id='ecx'+((typeof _gidNuevo==='function')?_gidNuevo().replace(/^sp/,''):Date.now().toString(36));
+  ECX.push(Object.assign({id,cliente:c,pedido:'',equipo:'',proyecto:'',etd:'',valor:0,abonado:0,vence:'',nota:''},o,{cta:Z217.vista==='ex'?'ex':'mg'})); _ecListo(); }
+const _ecLineaAddAntes217=ecLineaAdd;
+ecLineaAdd=function(c){ if(!_z217Split(c)) return _ecLineaAddAntes217.apply(this,arguments); _z217NuevaX(c,{}); };
+const _ecCargoAddAntes217=ecCargoAdd;
+ecCargoAdd=function(c){ if(!_z217Split(c)) return _ecCargoAddAntes217.apply(this,arguments); _z217NuevaX(c,{tipo:'cargo',tercero:'',pagoT:false}); };
+function z217Mover(k,dest){ dest=dest==='ex'?'ex':'mg';
+  if(/^ecx/.test(k||'')){ const x=(ECX||[]).find(r=>r.id===k); if(!x) return false; x.cta=dest; }
+  else if(dest==='ex'){ ECP[k]=ECP[k]||{}; ECP[k].cta='ex'; } else if(ECP[k]) delete ECP[k].cta;
+  guardar4(); refreshAll(); try{ toast('Línea pasada a '+_z217Nom(ECSEL||'',dest)); }catch(e){} return true; }
+
+/* ---- pantalla: las dos cuentas arriba, la escogida abajo ---- */
+function _z217MoverHTML(c,v){ const fs=_z217Con(v,()=>ecFilas(c).filas); if(!fs.length) return ''; const o=v==='ex'?'mg':'ex';
+  return '<details class="z217-mov"><summary>Pasar una línea a '+esc4(_z217Nom(c,o))+'</summary><select class="ec8-in" id="z217Lin">'
+    +fs.map(f=>'<option value="'+esc4(f.k)+'">'+esc4((f.pedido||'(sin referencia)')+(f.proyecto?' · '+f.proyecto:'')+' · '+_ec2(f.valor))+'</option>').join('')
+    +'</select><button type="button" class="ec8-b" data-z217="mover" data-a="'+o+'">Pasar</button></details>'; }
+function _z217BarHTML(c,R,v){
+  const b=k=>{ const t=R[k]; return '<button type="button" class="z217-tab'+(v===k?' on':'')+'" data-z217="vista" data-v="'+k+'"><span class="n">Cuenta '+(k==='mg'?1:2)+' · '+esc4(_z217Nom(c,k))+'</span>'
+    +'<b>US$ '+_ec2(t.saldo)+'</b><small>'+(t.vencido>0.005?'<i>vencido '+_ec2(t.vencido)+'</i> · ':'')+t.n+' línea'+(t.n===1?'':'s')+'</small></button>'; };
+  return '<div class="z217" id="z217"><div class="z217-tabs">'+b('mg')+b('ex')
+    +'<div class="z217-tot"><span>Las dos cuentas</span><b>US$ '+_ec2(R.tot.saldo)+'</b><small>'+(R.tot.vencido>0.005?'vencido '+_ec2(R.tot.vencido):'nada vencido')+'</small></div></div>'
+    +'<div class="z217-pie"><span>Un abono va a una sola cuenta · el PDF y el Excel salen con las dos</span>'+_z217MoverHTML(c,v)+'</div></div>'; }
+function _z217SinPrecios(h){ const i=h.indexOf('<details class="pr28"'); if(i<0) return h; const p=h.indexOf('pr28-pie',i), j=p<0?-1:h.indexOf('</details>',p);
+  return j<0?h:h.slice(0,i)+h.slice(j+10); }
+/* en Extras no va la sección de equipos de China si está vacía */
+function _z217SinEquipos(h){ const t=h.indexOf('Equipos (trackers y shelters de China)'); if(t<0) return h; const i=h.lastIndexOf('<div class="ec8-sec',t), j=h.indexOf('<div class="ec8-sec',t);
+  if(i<0||j<0) return h; return h.slice(i,j).indexOf('Ningún pedido de China')>=0?h.slice(0,i)+h.slice(j):h; }
+/* "Fecha a fecha": de las cuotas del plan, solo las de esta cuenta (por su concepto) */
+const _v2FechaAFechaHTMLAntes217=_v2FechaAFechaHTML;
+_v2FechaAFechaHTML=function(c){ const s=Z217.scope; if(!s||!_z217Split(c)) return _v2FechaAFechaHTMLAntes217.apply(this,arguments);
+  const V=_v2Ver; _v2Ver=function(){ const v=V.apply(this,arguments); return v?Object.assign({},v,{lineas:(v.lineas||[]).filter(l=>_z217CtaPlan(l.dest)===s)}):v; };
+  try{ return _v2FechaAFechaHTMLAntes217.call(this,c); } finally{ _v2Ver=V; } };
+const _ecAbonosHTMLAntes217=_ecAbonosHTML;
+_ecAbonosHTML=function(c){ const s=Z217.scope; if(!s||!_z217Split(c)) return _ecAbonosHTMLAntes217.apply(this,arguments);
+  return _z217ConEca(c,s,()=>_ecAbonosHTMLAntes217.call(this,c)); };
+const _ecHTMLAntes217=_ecHTML;
+_ecHTML=function(c){ if(!_z217Split(c)) return _ecHTMLAntes217.apply(this,arguments);
+  const v=Z217.vista==='ex'?'ex':'mg', R=_z217Res(c);
+  let h=_z217Con(v,()=>_ecHTMLAntes217.call(this,c));
+  h=h.replace('<div class="ec8-name">'+esc4(c)+'</div>','<div class="ec8-name">'+esc4(c)+' <span class="z217-cn">· '+esc4(_z217Nom(c,v))+'</span></div>');
+  if(v==='ex') h=_z217SinEquipos(_z217SinPrecios(h));
+  h=h.replace('<b>Registrar abono</b>','<b>Registrar abono · '+esc4(_z217Nom(c,v))+'</b>');
+  const i=h.indexOf('<div class="ec9-hero">'), bar=_z217BarHTML(c,R,v);
+  return i>=0?h.slice(0,i)+bar+h.slice(i):bar+h; };
+document.addEventListener('click',e=>{ const t=e.target&&e.target.closest&&e.target.closest('[data-z217]'); if(!t) return; const a=t.dataset.z217;
+  if(a==='vista'){ Z217.vista=t.dataset.v==='ex'?'ex':'mg'; renderClientes(); return; }
+  if(a==='mover'){ const s=document.getElementById('z217Lin'); if(s&&s.value) z217Mover(s.value,t.dataset.a); } });
+
+/* ---- PDF: resumen de las dos y luego cada cuenta ---- */
+const _Z217_PDFCSS='.z217r{margin-top:16px}.z217r h2{margin-bottom:4px}.z217r td:first-child{font-weight:600}'
+  +'.z217s{margin-top:24px;border-top:2px solid #17181A;padding-top:8px;break-after:avoid;page-break-after:avoid}.z217s.pb{break-before:page;page-break-before:always}'
+  +'.z217s span{font-size:8pt;color:#565B61;text-transform:uppercase;letter-spacing:.06em}.z217s h1{font-size:15pt;margin:2px 0 0}.z217s small{display:block;color:#565B61;font-size:8.5pt;margin-top:2px}';
+function _z217PdfRes(c,R){ const n2=v=>Math.abs(v)<0.005?'—':_ec2(v), H=x=>esc4(x==null?'':x);
+  const f=(nom,t,cls)=>'<tr'+(cls?' class="'+cls+'"':'')+'><td>'+H(nom)+'</td><td class="r">'+n2(t.valor)+'</td><td class="r">'+n2(t.abonado)+'</td><td class="r"><b>'+n2(t.saldo)+'</b></td><td class="r">'+(t.vencido>0.005?'<span class="mal">'+_ec2(t.vencido)+'</span>':'—')+'</td></tr>';
+  return '<section class="z217r"><h2>Dos cuentas</h2><table><thead><tr><th>Cuenta</th><th class="r">Facturado</th><th class="r">Abonado</th><th class="r">Saldo</th><th class="r">Vencido</th></tr></thead><tbody>'
+    +f('1 · '+_z217Nom(c,'mg'),R.mg)+f('2 · '+_z217Nom(c,'ex'),R.ex)+f('Total',R.tot,'st')+'</tbody></table>'
+    +'<p class="nota">Cada cuenta se paga por separado: un abono se aplica a una sola.</p></section>'; }
+function _z217PdfSec(n,nom,txt,pb){ return '<div class="z217s'+(pb?' pb':'')+'"><span>Cuenta '+n+'</span><h1>'+esc4(nom)+'</h1><small>'+esc4(txt)+'</small></div>'; }
+const _ecPdfHTMLAntes217=_ecPdfHTML;
+_ecPdfHTML=function(c,ne){ if(!_z217Split(c)) return _ecPdfHTMLAntes217.apply(this,arguments);
+  const R=_z217Res(c), doc=s=>_z217ConEca(c,s,()=>_ecPdfHTMLAntes217.call(this,c)), A=doc('mg'); let B=doc('ex');
+  ((typeof FINK!=='undefined'&&FINK.ops)||[]).filter(o=>o.fondoEn==='capital'&&o.asume===c).forEach(o=>{ B=B.split('fondo de garantías US$ '+_ec2(o.fondo)).join('fondo de garantías US$ '+_ec2(o.fondo)+' (se paga con el capital)'); });
+  const cuerpo=(h,sinNota)=>{ const i=h.indexOf('<div class="res">'), j=h.lastIndexOf('</body>'); let x=h.slice(i<0?h.indexOf('<body>')+6:i,j<0?h.length:j);
+    return sinNota?x.replace(/<p class="nota">[\s\S]*?<\/p>\s*$/,''):x; };
+  const i=A.indexOf('<div class="res">'), cab=(i<0?A.slice(0,A.indexOf('<body>')+6):A.slice(0,i)).replace('</style></head>',_Z217_PDFCSS+(ne?_NE_CSS:'')+'</style></head>');
+  return cab+_z217PdfRes(c,R)
+    +_z217PdfSec(1,_z217Nom(c,'mg'),'Shelters, trackers y estaciones','')+cuerpo(A,true)
+    +_z217PdfSec(2,_z217Nom(c,'ex'),'Finkargo, túnel de viento, préstamos y otros cargos',true)+cuerpo(B,false)
+    +(ne?_neHTML(ne):'')+'</body></html>'; };
+
+/* ---- Excel: hoja Resumen y las hojas de cada cuenta ---- */
+function _z217Hoja(c,s,n){ const nom=_z217Nom(c,s), m={'Estado de cuenta':nom,'Fecha a fecha':nom+' · fecha a fecha','Abonos':nom+' · abonos'};
+  return (m[n]||n).replace(/[\[\]\*\?\/\\:]/g,' ').slice(0,31); }
+function _z217HojaRes(wb,c,R){ const NEGRO='FF17181A', GRIS='FF565B61', ROJO='FFB3261E', NARANJA='FFFD9C10', NUM='#,##0.00;[Red]-#,##0.00;"—"';
+  const ws=wb.addWorksheet('Resumen',{views:[{showGridLines:false}],pageSetup:{fitToPage:true,fitToWidth:1,fitToHeight:0,paperSize:1}});
+  ws.columns=[{width:34},{width:17},{width:17},{width:17},{width:17}];
+  ws.getCell('A1').value='ZENTRACK S.A.S'; ws.getCell('A1').font={name:'Arial',size:11,bold:true,color:{argb:NARANJA}};
+  ws.getCell('A2').value='Estado de cuenta · '+c; ws.getCell('A2').font={name:'Arial',size:16,bold:true,color:{argb:NEGRO}};
+  ws.getCell('A3').value='Corte '+_ecFmtD(TODAY)+' · cifras en dólares (USD) · dos cuentas que se pagan por separado'; ws.getCell('A3').font={name:'Arial',size:10,color:{argb:GRIS}};
+  const h=ws.getRow(5); h.values=['Cuenta','Facturado','Abonado','Saldo','Vencido'];
+  h.eachCell(cl=>{ cl.font={name:'Arial',size:10,bold:true,color:{argb:'FFFFFFFF'}}; cl.fill={type:'pattern',pattern:'solid',fgColor:{argb:NEGRO}}; });
+  [['1 · '+_z217Nom(c,'mg'),R.mg],['2 · '+_z217Nom(c,'ex'),R.ex]].forEach(([n,t],i)=>{ const row=ws.getRow(6+i);
+    row.values=[n,_r2(t.valor),_r2(t.abonado),_r2(t.saldo),_r2(t.vencido)];
+    row.eachCell((cl,j)=>{ cl.font={name:'Arial',size:10,color:{argb:j===5&&t.vencido>0.005?ROJO:NEGRO}}; if(j>1) cl.numFmt=NUM; cl.border={bottom:{style:'thin',color:{argb:'FFE4E6E9'}}}; }); });
+  const tr=ws.getRow(8); tr.getCell(1).value='Total';
+  [2,3,4,5].forEach(j=>{ const L='ABCDE'[j-1], k=['','','valor','abonado','saldo','vencido'][j]; tr.getCell(j).value={formula:L+'6+'+L+'7',result:_r2(R.tot[k])}; tr.getCell(j).numFmt=NUM; });
+  tr.eachCell(cl=>{ cl.font={name:'Arial',size:10,bold:true}; cl.border={top:{style:'thin',color:{argb:NEGRO}}}; });
+  ws.getCell('A10').value='Cada cuenta tiene sus hojas: "'+_z217Hoja(c,'mg','Estado de cuenta')+'" y "'+_z217Hoja(c,'ex','Estado de cuenta')+'", con su fecha a fecha y sus abonos. Un abono se aplica a una sola cuenta.';
+  ws.getCell('A10').font={name:'Arial',size:9,italic:true,color:{argb:GRIS}};
+  return ws; }
+const _ecLibroAntes217=_ecLibro;
+_ecLibro=function(c,ExcelJS,ne){ if(!_z217Split(c)) return _ecLibroAntes217.apply(this,arguments);
+  const wb=new ExcelJS.Workbook(); wb.creator='Zentrack'; wb.created=new Date(); wb.calcProperties.fullCalcOnLoad=true;
+  const R=_z217Res(c); _z217HojaRes(wb,c,R);
+  const E=s=>{ const P=new Proxy(wb,{get(t,k){ if(k==='addWorksheet') return (n,o)=>t.addWorksheet(_z217Hoja(c,s,n),o); const v=t[k]; return typeof v==='function'?v.bind(t):v; },
+      set(t,k,v){ t[k]=v; return true; }});
+    const X=Object.create(ExcelJS); Object.defineProperty(X,'Workbook',{value:function(){ return P; }}); return X; };
+  ['mg','ex'].forEach(s=>{ _z217ConEca(c,s,()=>_ecLibroAntes217.call(this,c,E(s),null));
+    const ws=wb.getWorksheet(_z217Hoja(c,s,'Estado de cuenta')); if(ws&&typeof ws.getCell('A2').value==='string') ws.getCell('A2').value='Estado de cuenta · '+c+' · '+_z217Nom(c,s); });
+  if(ne) _neHoja(wb,ne);
+  return wb; };
+
+/* ---- Finkargo: el fondo de garantías con el capital ---- */
+const _fkCuotasAntes217=fkCuotas;
+fkCuotas=function(op){ const L=_fkCuotasAntes217.apply(this,arguments); if(!op||op.fondoEn!=='capital'||L.length<2) return L;
+  const f=_r2(+op.fondo||0), u=L[L.length-1];
+  L[0].extra=_r2(L[0].extra-f); L[0].total=_r2(L[0].total-f); L[0].fondo=false; u.extra=_r2(u.extra+f); u.total=_r2(u.total+f); u.fondo=true; return L; };
+const _fkConceptoAntes217=_fkConcepto;
+_fkConcepto=function(q){ if(!q||q.fondo===undefined) return _fkConceptoAntes217.apply(this,arguments);
+  if(q.capital) return 'Cuota '+q.n+' · interés + capital'+(q.fondo?' + fondo de garantías':'');
+  return 'Cuota '+q.n+' · '+(q.extra>0.005?'interés + giro':'interés'); };
+const _p16PanelFinkargoAntes217=_p16PanelFinkargo;
+_p16PanelFinkargo=function(){ const h=_p16PanelFinkargoAntes217.apply(this,arguments);
+  return h.replace(/(<label>Servicio de giro<input class="ec8-in" value="[^"]*" onchange="fkSet\('([^']*)','giroFee',this\.value\)"><\/label>)/g,(m,lab,q)=>{
+    const op=((FINK&&FINK.ops)||[]).find(o=>_maQ(o.id)===q), cap=!!(op&&op.fondoEn==='capital');
+    return lab+'<label>Fondo de garantías se paga<select class="ec8-in" onchange="fkSet(\''+q+'\',\'fondoEn\',this.value)"><option value=""'+(cap?'':' selected')+'>en la cuota 1</option><option value="capital"'+(cap?' selected':'')+'>con el capital</option></select></label>'; }); };
+
+/* ---- actualización preparada: "fink" y "ecLinea" ---- */
+function _ztpFink(paso){ const op=(((typeof FINK!=='undefined')&&FINK.ops)||[]).find(o=>o.id===paso.op||(paso.orden&&o.orden===paso.orden));
+  if(!op){ _z2141Nota(paso,'no encontré la operación de Finkargo'); return false; }
+  let n=0; if(paso.fondoEn!=null&&(op.fondoEn||'')!==paso.fondoEn){ op.fondoEn=paso.fondoEn; n++; }
+  (paso.pagadas||[]).forEach(k=>{ const q=(op.cuotas||[])[k-1]; if(q&&!q.pagada){ q.pagada=true; n++; } });
+  if(n) fkSync(); else _z2141Nota(paso,'ya estaba así'); return n>0; }
+function _ztpEcLinea(paso){ const c=paso.cliente, ped=(''+(paso.pedido||'')).trim(); if(!c||!ped) return false;
+  const re=paso.dup?new RegExp(paso.dup,'i'):null;
+  if((ECX||[]).some(x=>x.cliente===c&&(re?re.test([x.pedido,x.equipo,x.proyecto].join(' ')):(''+(x.pedido||'')).trim().toLowerCase()===ped.toLowerCase()))){ _z2141Nota(paso,'ya estaba'); return false; }
+  const id='ecx'+((typeof _gidNuevo==='function')?_gidNuevo().replace(/^sp/,''):Date.now().toString(36));
+  const x={id,cliente:c,pedido:ped,equipo:paso.equipo||'',proyecto:paso.proyecto||'',etd:'',valor:_r2(+paso.valor||0),abonado:0,vence:paso.vence||'',nota:paso.nota||''};
+  if(paso.cargo){ x.tipo='cargo'; x.tercero=''; x.pagoT=false; } if(paso.cta==='mg'||paso.cta==='ex') x.cta=paso.cta;
+  ECX.push(x); return true; }
+const _ztpUnoAntes217=_ztpUno;
+_ztpUno=async function(P,hecho){ const L=(P&&P.pasos)||[], T=['fink','ecLinea']; if(!L.some(p=>T.includes(p.tipo))) return _ztpUnoAntes217.apply(this,arguments);
+  L.filter(p=>T.includes(p.tipo)).forEach(p=>{ if(p.tipo==='fink') _ztpFink(p); else _ztpEcLinea(p); hecho.push(p.nombre); });
+  return _ztpUnoAntes217.call(this,Object.assign({},P,{pasos:L.filter(p=>!T.includes(p.tipo))}),hecho); };
+/* ===================================================================
+   v2.17.1 · Libres por asignar y reasignar shelters desde una actualización preparada
+   Esteban (24-nov-2026): los shelters de Enexa son La Jagua de Ibirico y Sobrante Fonseca (de CFM 2-2, ya en zona franca)
+   y el de China es Catedral (pedido 18). "Esos shelter [17A, 17B y 17C] quedan libres. Abre un estado de cuenta que sea
+   sin cliente, que sea de LIBRES POR ASIGNAR, para también llevar ese control."
+   - Cuentas › "Libres por asignar": los equipos sin cliente (cliente "Por asignar"), con su estado, ETD y costo China, y
+     un selector para asignarlos a un cliente (pcCli, la misma decisión manual de Precios: ninguna carga la pisa).
+   - Pasos nuevos de la actualización preparada:
+     · {tipo:'asignar', pedidos:[{k, cliente, precio?, proyecto?}]}: cliente a mano (MIO.cli) y precio (historial de Precios).
+     · {tipo:'ecpCuotas', k, cuotas:[{concepto,monto,vence}]}: cuotas de un pedido en su estado de cuenta, si no tiene nada abonado.
+     · {tipo:'ecpLimpiar', k}: quita las cuotas de un pedido que quedó sin nada abonado (después de pasar su abono a otro).
+     · {tipo:'abonoLineas', cliente, cp, fecha, cop, trm, usd, nota, cuota:{f,dest}, aplicar:[{k,i,monto}]}: un abono repartido a
+       líneas puntuales y amarrado a su cuota del plan (como "Cobrado"); no se repite (mismo cliente, fecha y valor).
+     · {tipo:'credito', cliente, fecha, usd, nota, cta}: un abono que no es plata (como el capital de Finkargo), a lo más vencido.
+     · "ecLinea" acepta id fijo y cuotas.
+     Orden: asignar y ecpCuotas primero; luego lo demás (ecLinea, ajustePlan, reaplicar…); al final abonoLineas, credito y ecpLimpiar.
+     Lo que había antes queda guardado en CONFIG.cambios['v2171:…'] para poder volver atrás.
+   Estado: no agrega llaves.
+   =================================================================== */
+var Z2171={libres:false};
+function _z2171Eq(k){ return (EQ||[]).find(e=>kOf(e)===k)||null; }
+function _z2171Antes(clave,obj){ CONFIG.cambios=CONFIG.cambios||{}; const k='v2171:'+clave; if(!CONFIG.cambios[k]) CONFIG.cambios[k]=JSON.parse(JSON.stringify(obj==null?null:obj)); }
+function _ztpAsignar(paso){ let n=0;
+  (paso.pedidos||[]).forEach(q=>{ const e=_z2171Eq(q.k); if(!e){ _z2141Nota(paso,'no encontré '+q.k); return; }
+    _z2171Antes('eq:'+q.k,{cliente:e.cliente,precio:precioVenta(e),proj:e.proj});
+    if(q.cliente&&e.cliente!==q.cliente){ _pcAsignar(e,q.cliente); n++; }
+    if(q.proyecto&&e.proj!==q.proyecto){ e.proj=q.proyecto; if(typeof mioNombre==='function') mioNombre(q.k,q.proyecto); n++; }
+    if(q.precio!=null&&_prPoner(e,+q.precio,paso.nombre||'Actualización preparada')) n++;
+    if(q.cliente&&q.cliente!=='Por asignar'&&typeof prEstado==='function'&&prEstado(e)==='standby'&&typeof prStandby==='function') prStandby(e,false); });
+  if(n&&typeof _pcRecalcOrdenes==='function') _pcRecalcOrdenes(); return n>0; }
+function _ztpEcpCuotas(paso){ const r=_ecReg(paso.k); if(!r) return false;
+  const ya=(r.cuotas||[]).some(q=>(+q.abonado||0)>0.005)||(+r.abonado||0)>0.005;
+  if(ya){ _z2141Nota(paso,'ya tenía abonos: no la toqué'); return false; }
+  _z2171Antes('ecp:'+paso.k,r); r.cuotas=(paso.cuotas||[]).map(q=>({concepto:q.concepto||'',monto:_r2(+q.monto||0),vence:q.vence||'',abonado:0})); return true; }
+function _ztpEcpLimpiar(paso){ const r=ECP[paso.k]; if(!r||!(r.cuotas||[]).length) return false;
+  if(r.cuotas.some(q=>(+q.abonado||0)>0.005)){ _z2141Nota(paso,'todavía tiene abonos: no la toqué'); return false; }
+  _z2171Antes('ecp:'+paso.k,r); delete r.cuotas; return true; }
+function _ztpAbonoLineas(paso){ const cli=paso.cliente, usd=_r2(+paso.usd||((+paso.cop||0)/(+paso.trm||1)));
+  if((ECA||[]).some(a=>a.cliente===cli&&a.fecha===paso.fecha&&Math.abs((+a.usd||0)-usd)<0.01)){ _z2141Nota(paso,'el abono ya estaba registrado'); return false; }
+  const A=(paso.aplicar||[]).filter(p=>{ const r=_ecReg(p.k); return r&&(p.i<0||(r.cuotas&&r.cuotas[p.i])); });
+  if(A.length!==(paso.aplicar||[]).length){ _z2141Nota(paso,'no encontré alguna línea: no lo registré'); return false; }
+  const a={id:'eca'+((typeof _gidNuevo==='function')?_gidNuevo().replace(/^sp/,''):Date.now().toString(36)),cliente:cli,fecha:paso.fecha,usd,
+    cop:paso.cop||null,trm:paso.trm||null,nota:paso.nota||'',aplicado:[]};
+  let resto=usd; A.forEach(p=>{ const m=_r2(Math.min(+p.monto,resto)); if(m<=0) return; _ecSumar(p.k,+p.i,m); a.aplicado.push({k:p.k,i:+p.i,monto:m}); resto=_r2(resto-m); });
+  if(resto>0.005&&a.aplicado.length){ const u=a.aplicado[a.aplicado.length-1]; _ecSumar(u.k,u.i,resto); u.monto=_r2(u.monto+resto); }
+  const c=paso.cp?_v3Cp(paso.cp):null, Q=paso.cuota;
+  if(c&&Q&&c.act!=='base'){ const l=_v3Lin(c,c.act).find(y=>y.f===Q.f&&(y.c||'')===Q.dest); if(l) a.cuota=l.id; }
+  ECA.push(a); return true; }
+function _ztpCredito(paso){ const cli=paso.cliente, usd=_r2(+paso.usd||0); if(!cli||!(usd>0)) return false;
+  if((ECA||[]).some(a=>a.cliente===cli&&a.via==='credito'&&(a.nota||'')===(paso.nota||''))){ _z2141Nota(paso,'el crédito ya estaba'); return false; }
+  const a={id:'eca'+((typeof _gidNuevo==='function')?_gidNuevo().replace(/^sp/,''):Date.now().toString(36)),cliente:cli,fecha:paso.fecha||_p14Iso(TODAY),usd,
+    cop:null,trm:null,nota:paso.nota||'',via:'credito'}; if(paso.cta==='mg'||paso.cta==='ex') a.cta=paso.cta;
+  ecAbonoAplicar(cli,a,null); ECA.push(a); return true; }
+/* "ecLinea" con id fijo y cuotas */
+const _ztpEcLineaAntes2171=_ztpEcLinea;
+_ztpEcLinea=function(paso){ if(paso.id&&(ECX||[]).some(x=>x.id===paso.id)){ _z2141Nota(paso,'ya estaba'); return false; }
+  const n0=(ECX||[]).length, r=_ztpEcLineaAntes2171.apply(this,arguments); if(!r||ECX.length<=n0) return r;
+  const x=ECX[ECX.length-1]; if(paso.id&&/^ecx/.test(paso.id)) x.id=paso.id;
+  if((paso.cuotas||[]).length){ x.cuotas=paso.cuotas.map(q=>({concepto:q.concepto||'',monto:_r2(+q.monto||0),vence:q.vence||'',abonado:0}));
+    if(!(+paso.valor>0)) x.valor=_r2(x.cuotas.reduce((s,q)=>s+q.monto,0)); }
+  return r; };
+const _ztpUnoAntes2171=_ztpUno;
+_ztpUno=async function(P,hecho){ const L=(P&&P.pasos)||[], PRE=['asignar','ecpCuotas'], POST=['abonoLineas','credito','ecpLimpiar'], T=PRE.concat(POST);
+  if(!L.some(p=>T.includes(p.tipo))) return _ztpUnoAntes2171.apply(this,arguments);
+  const F={asignar:_ztpAsignar,ecpCuotas:_ztpEcpCuotas,abonoLineas:_ztpAbonoLineas,credito:_ztpCredito,ecpLimpiar:_ztpEcpLimpiar};
+  L.filter(p=>PRE.includes(p.tipo)).forEach(p=>{ F[p.tipo](p); hecho.push(p.nombre); });
+  const r=await _ztpUnoAntes2171.call(this,Object.assign({},P,{pasos:L.filter(p=>!T.includes(p.tipo))}),hecho);
+  L.filter(p=>POST.includes(p.tipo)).forEach(p=>{ F[p.tipo](p); hecho.push(p.nombre); });
+  return r; };
+
+/* ---- Cuentas › Libres por asignar ---- */
+const _Z2171ST={prod:'En producción',shipping:'Embarcado',shipped:'Llegó',arrived:'Llegó'};
+function _z2171Libres(){ return (EQ||[]).filter(e=>e.cliente==='Por asignar'); }
+function _z2171HTML(){ const L=_z2171Libres().slice().sort((a,b)=>(''+(a.derrame||a.ordenId)).localeCompare(''+(b.derrame||b.ordenId),undefined,{numeric:true}));
+  const cs=_ecClientes().filter(c=>c!=='Por asignar'), costo=e=>{ try{ return _r2(_pcCosto(e)); }catch(err){ return 0; } }, tot=L.reduce((s,e)=>s+costo(e),0);
+  const fila=e=>'<tr><td><b>'+esc4(e.derrame||e.ordenId||'')+'</b><small>'+esc4(e.mfg==='Eaglerise'?'Shelter':(e.mfg==='Singsun'?'Tracker':(e.tipo||'')))+'</small></td>'
+    +'<td>'+esc4(e.proj||'')+'</td><td>'+esc4(_Z2171ST[e.st]||e.st||'')+'</td><td>'+(e.etd?_ecFmtD(new Date(e.etd)):'<span style="color:var(--ink3)">Pendiente</span>')+'</td>'
+    +'<td class="r">'+_ec2(costo(e))+'</td>'
+    +'<td><select class="ec8-in" data-z2171="asig" data-k="'+esc4(kOf(e))+'"><option value="">Asignar a…</option>'+cs.map(c=>'<option>'+esc4(c)+'</option>').join('')+'</select></td></tr>';
+  return '<div class="ec9-head"><div><div class="ec8-name">Libres por asignar</div><div class="ec8-meta">Equipos sin cliente · corte '+_ecFmtD(TODAY)+' · USD</div></div></div>'
+    +'<div class="ec9-hero"><div class="ec9-main"><div class="l">Equipos libres</div><div class="v">'+L.length+'</div><small>sin cliente asignado</small></div>'
+    +'<div class="ec8-k"><div class="l">Costo China</div><div class="v">'+_ec2(tot)+'</div><small>de los '+L.length+' equipos</small></div></div>'
+    +(L.length?'<div class="ec8-wrap"><table class="ec8"><thead><tr><th>Pedido</th><th>Proyecto</th><th>Estado</th><th>ETD</th><th class="r">Costo China</th><th>Cliente</th></tr></thead><tbody>'+L.map(fila).join('')+'</tbody></table></div>'
+      :'<div class="ec8-vacio">Ningún equipo libre: todos tienen cliente.</div>')
+    +'<div class="ec8-pie">Al asignar un equipo a un cliente pasa a su estado de cuenta con el precio que le pongas en Precios. Ninguna carga cambia lo que asignes aquí.</div>'; }
+const _renderClientesAntes2171=renderClientes;
+renderClientes=function(){ const r=_renderClientesAntes2171.apply(this,arguments);
+  try{ const list=document.getElementById('clList'), det=document.getElementById('clDetail'); if(!list) return r;
+    const n=_z2171Libres().length; list.querySelectorAll('.cl-item.pend').forEach(x=>{ if(/Por asignar/.test(x.textContent)) x.remove(); });
+    list.querySelectorAll('.z2171-it').forEach(x=>x.remove());
+    if(n){ const d=document.createElement('div'); d.className='cl-item z2171-it'+(Z2171.libres?' on':''); d.setAttribute('data-z2171','abrir');
+      d.innerHTML='<div class="ec9-cit"><div class="cn">Libres por asignar</div><b>'+n+'</b></div><div class="cm"><span class="ec9-mut">equipo'+(n===1?'':'s')+' sin cliente</span></div>';
+      const deb=list.querySelector('.v2-cl .v2-acr'); const ult=[...list.querySelectorAll('.cl-item.ec9-ci')].pop();
+      if(ult&&ult.parentNode) ult.parentNode.insertBefore(d,ult.nextSibling); else if(deb) list.insertBefore(d,deb.closest('.v2-cl')); else list.appendChild(d); }
+    else Z2171.libres=false;
+    if(Z2171.libres&&det){ list.querySelectorAll('.cl-item.on').forEach(x=>{ if(!x.classList.contains('z2171-it')) x.classList.remove('on'); }); det.innerHTML=_z2171HTML(); } }catch(e){ console.warn('v2.17.1 libres',e); }
+  return r; };
+const _selCliAntes2171=selCli;
+selCli=function(){ Z2171.libres=false; return _selCliAntes2171.apply(this,arguments); };
+document.addEventListener('click',e=>{ const t=e.target&&e.target.closest&&e.target.closest('[data-z2171="abrir"]'); if(!t) return; Z2171.libres=true; renderClientes(); });
+document.addEventListener('change',e=>{ const t=e.target; if(!t||t.dataset.z2171!=='asig'||!t.value) return; const k=t.dataset.k, v=t.value;
+  if(typeof pcCli==='function') pcCli(k,v); try{ toast(k.split('|').pop()+' asignado a '+v); }catch(err){} renderClientes(); });
+/* ===================================================================
+   v2.18 · Control: el tablero de breakers, debajo del sankey
+   Esteban (24-nov-2026): "como los breakers de una casa, que ahí pasa todo el cableado y controla los flujos". Aprobó la maqueta
+   ("UFFFF sí, así, me gusta") y respondió 1a (pero debajo del sankey, no en primera plana) 2a 3a 4a 5a 6a 7a 8a:
+   - Tablero › Control: semana con ‹ ›; arriba Entra, Sale y Queda por moneda (pesos, dólares, sin moneda), igual que la Caja.
+   - Dos columnas de circuitos (Entra: Solenium · Minigranjas, Solenium · Extras, Enexa, Ingenio Verde…; Sale: Eaglerise, Nexus,
+     Componentes, Magnum, TIBA, Finkargo, Fijos e impuestos). Cada tarjeta: luz, nombre, regla y lo de la semana en SU moneda.
+   - Al tocar una tarjeta se abre su panel: franja de 6 semanas (cuánto tiene ese circuito en cada una), las líneas de la semana
+     con el monto editable encima (si bajas: "Pasar a la semana siguiente" o "Dejar así"), ‹ › o arrastrar a otra semana,
+     "Pagada" en lo que sale, "Llegó plata" en lo que entra, "Cuenta en la Caja", "+ Cuota esta semana", "+ Cargo al estado de
+     cuenta" y, en Solenium · Minigranjas, los precios de los pedidos sin factura.
+   - Todo se guarda solo donde ya vive (lo mismo que Planes › Semana, que desaparece: 2a), con Deshacer.
+   Estado: no agrega llaves.
+   =================================================================== */
+var Z218={i:0,sel:null,pend:null,drag:null,rows:[],err:''};
+function _z218Memo(fn){ const P=p14Calc, B=_z215Bol, c={}; let bb;
+  p14Calc=function(){ const k=JSON.stringify(Array.from(arguments)); if(!(k in c)) c[k]=P.apply(this,arguments); return c[k]; };
+  _z215Bol=function(){ if(bb===undefined) bb=B.apply(this,arguments); return bb; };
+  try{ return fn(); } finally{ p14Calc=P; _z215Bol=B; } }
+function _z218Corto(n){ return (''+(n||'')).replace(/\s+S\.?A\.?S\.?$/i,'').replace(/\s+Ingev$/i,'').replace(/^Nexus · Singsun$/,'Nexus').replace(/^Finkargo y otros cargos$/,'Finkargo'); }
+function _z218Circuitos(){ const C=[], cps=_v3Cps(), sole=cps.find(c=>c.dir==='c'&&esInterno(c.n));
+  if(sole){ C.push({id:'c:'+sole.id+':mg',d:'c',c:sole,cta:'mg',n:_z218Corto(sole.n)+' · Minigranjas'}); C.push({id:'c:'+sole.id+':ex',d:'c',c:sole,cta:'ex',n:_z218Corto(sole.n)+' · Extras'}); }
+  cps.filter(c=>c.dir==='c'&&c!==sole).forEach(c=>C.push({id:'c:'+c.id,d:'c',c,n:_z218Corto(c.n)}));
+  ['pago:eagle','pago:nexus','pago:comp','pago:magnum','pago:tiba','pago:otros'].forEach(k=>{ const c=cps.find(x=>x.id===k); if(c) C.push({id:'c:'+k,d:'p',c,n:_z218Corto(c.n)}); });
+  C.push({id:'fijos',d:'p',c:null,n:'Fijos e impuestos',bk:'fijos'});
+  C.push({id:'otrosC',d:'c',c:null,n:'Otros de la Caja',extra:true}); C.push({id:'otrosP',d:'p',c:null,n:'Otros de la Caja',extra:true});
+  return C; }
+function _z218De(o){ if(o.key==='fijos'||o.n==='4x1000') return 'fijos';
+  if(!o.key) return o.dir==='c'?'otrosC':'otrosP';
+  const c=_v3Cp(o.key); if(c&&c.dir==='c'&&esInterno(c.n)) return 'c:'+c.id+':'+_z217CtaPlan(o.con);
+  return 'c:'+o.key; }
+const _z218Ini=i=>Math.max(0,Math.min(i-1,6));
+/* los datos: 6 semanas de la franja (incluye la escogida) */
+function _z218Datos(){ const i=Z218.i, w0=_z218Ini(i), W={}; let atr=[];
+  _z218Memo(()=>{ for(let j=w0;j<w0+6;j++){ const D=_z216Datos(j); W[j]=D; if(j===i) atr=D.atr||[]; } });
+  const C=_z218Circuitos(), ids=new Set(C.map(x=>x.id));
+  const por=(j,id)=>(W[j]?W[j].out:[]).filter(o=>{ let k=_z218De(o); if(!ids.has(k)) k=o.dir==='c'?'otrosC':'otrosP'; return k===id; });
+  C.forEach(x=>{ x.bol=x.bk?_z215Mon(x.bk):(x.c?_z215Mon(x.c.id):''); x.sem={}; for(let j=w0;j<w0+6;j++){ x.sem[j]=por(j,x.id); }
+    x.L=x.sem[i]||[]; x.atr=atr.filter(o=>{ let k=_z218De(o); return k===x.id; });
+    x.tot=x.L.reduce((s,o)=>s+(+o.v||0),0); x.pend=x.L.filter(o=>!o.ya).reduce((s,o)=>s+(+o.v||0),0);
+    x.st=x.atr.length||x.L.some(o=>!o.ya&&/atrasada/.test(o.con||''))?'crit':(x.L.some(o=>!o.ya)?'warn':(x.L.length?'ok':'idle')); });
+  const vis=C.filter(x=>{ if(x.extra) return x.L.length>0; if(x.d==='c'&&x.c&&!esInterno(x.c.n)){ const t=ecTotales(x.c.n); return t.saldo>0.5||Object.values(x.sem).some(L=>L.length); } return true; });
+  return {i,w0,W,D:W[i],C:vis}; }
+/* ---- formato ---- */
+function _z218Fm(bol,v,corto){ v=+v||0; if(bol==='COP') return 'COP '+(corto&&Math.abs(v)>=1e6?(v/1e6).toLocaleString('en-US',{maximumFractionDigits:1})+' M':_z215Cop(v));
+  return 'US$ '+(Math.abs(v)<0.5?'0':Math.round(v).toLocaleString('en-US')); }
+/* lo de un circuito en su moneda; si trae pesos y dólares (un cliente sin moneda marcada), los dos */
+function _z218Suma(L,bol,corto){ const S={}; (L||[]).forEach(o=>{ const b=o.bol==='COP'?'COP':(o.bol==='USD'?'USD':(bol==='COP'?'COP':'USD')); S[b]=(S[b]||0)+(+o.v||0); });
+  const ks=['USD','COP'].filter(k=>Math.abs(S[k]||0)>0.5); return ks.length?ks.map(k=>_z218Fm(k,S[k],corto)).join(' + '):'—'; }
+function _z218Regla(x){ if(x.bk) return 'Fijos'; if(!x.c) return 'Caja'; const c=x.c;
+  const r=c.tipo==='Regla'?'Regla '+((REGLAS&&REGLAS[c.prov]&&REGLAS[c.prov].dias)||30)+' días':(c.act!=='base'?(c.dir==='c'?'Acuerdo':'Plan'):(c.tipo==='Contrato'?'Contrato':'Sin plan'));
+  return r+(c.enCaja?'':' · fuera de la Caja'); }
+const _Z218ST={crit:'Vencido',warn:'Esta semana',ok:'Hecho',idle:'Nada esta semana'};
+function _z218Card(x){ return '<button type="button" class="z218-b'+(Z218.sel===x.id?' on':'')+'" data-z218="sel" data-id="'+esc4(x.id)+'"><span class="z218-led '+x.st+'" aria-hidden="true"></span>'
+  +'<span class="z218-n">'+esc4(x.n)+'<span>'+esc4(_z218Regla(x))+' · '+_Z218ST[x.st]+'</span></span><span class="z218-v">'+(x.L.length?_z218Suma(x.L,x.bol,true):'—')+'</span></button>'; }
+function _z218Kpi(D){ const T=D.tot||{}, P=['COP','USD',''].filter(b=>T[b]&&(Math.abs(T[b].e)>0.5||Math.abs(T[b].s)>0.5));
+  const L=k=>(P.length?P:['USD']).map(b=>{ const x=T[b]||{e:0,s:0}, v=k==='e'?x.e:(k==='s'?x.s:x.e-x.s);
+    return '<div class="z218-kv'+(k==='q'&&v<-0.5?' neg':'')+'"><b>'+(k==='q'&&v<-0.5?'− ':'')+_z218Fm(b==='COP'?'COP':'USD',Math.abs(v))+'</b>'+(b===''?'<small>sin moneda</small>':'')+'</div>'; }).join('');
+  return '<div class="z218-top"><div class="z218-m"><small>Entra</small>'+L('e')+'</div><div class="z218-m"><small>Sale</small>'+L('s')+'</div><div class="z218-m"><small>Queda</small>'+L('q')+'</div></div>'; }
+/* ---- el panel del circuito ---- */
+function _z218Fila(o,r,x,i){ const ed=o.ed, cop=o.mon==='COP', ya=!!o.ya;
+  const edit=!!(ed&&ed.parcial&&!ya), mover=!!(ed&&!ya&&!o.sinFecha);
+  const pag=x.d==='p'&&!ya&&((ed&&(ed.tipo==='fx'||(ed.tipo==='lin'&&!ed.pc)))||(x.c&&x.c.id==='pago:otros'&&/cuota \d+/i.test(o.con||'')));
+  const amt=edit?'<input class="z-in n" type="text" inputmode="decimal" data-z218="m" data-r="'+r+'" value="'+(cop?_z215Cop(o.m):_ec2(o.m))+'" aria-label="Monto">':'<b>'+(cop?_z215Cop(o.m):_ec2(o.m))+'</b>';
+  return '<div class="z218-r'+(ya?' ya':'')+'"'+(mover?' draggable="true" data-z218r="'+r+'"':'')+'><span class="g" aria-hidden="true">'+(mover?'<i class="z218-grip"></i>':'')+'</span>'
+    +'<span>'+(o.f&&!o.sinFecha?_z216Dia(o.f):'—')+'</span>'
+    +'<span class="c">'+esc4(o.con||o.n||'')+(o.or&&!/^(Acuerdo|Plan|Regla|Fijo|Impuesto|Contrato|Automático)$/.test(o.or)?' '+_z26tag(ya?'ok':(/^(A mano|Movido|En partes)$/.test(o.or)?'warn':'idle'),o.or):'')+'</span>'
+    +'<span class="n">'+amt+'</span><span class="mo">'+(cop?'COP':'US$')+'</span>'
+    +'<span class="a">'+(mover?'<button type="button" class="z-btn sm" data-z218="mv" data-r="'+r+'" data-d="-1"'+(i<=0?' disabled':'')+' aria-label="Una semana antes">‹</button><button type="button" class="z-btn sm" data-z218="mv" data-r="'+r+'" data-d="1"'+(i>=11?' disabled':'')+' aria-label="Una semana después">›</button>':'')
+    +(pag?'<button type="button" class="z-btn sm" data-z218="pag" data-r="'+r+'">Pagada</button>':'')+'</span></div>'; }
+function _z218Panel(x,DD){ const i=DD.i, w0=DD.w0, c=x.c; Z218.rows=[];
+  const chip=j=>{ const L=x.sem[j]||[];
+    return '<button type="button" class="z218-w'+(j===i?' on':'')+'" data-z218="wk" data-w="'+j+'"><small>'+(j===0?'Esta semana':_z216Dia(_p14Iso(addD(_v3L0(),7*j))))+'</small><b>'+(L.length?_z218Suma(L,x.bol,true):'—')+'</b></button>'; };
+  const ord=(a,b)=>(a.ya?1:0)-(b.ya?1:0)||(a.f||'9').localeCompare(b.f||'9');
+  const L=x.L.slice().sort(ord), rows=L.map(o=>{ const r=Z218.rows.push(o)-1; return _z218Fila(o,r,x,i); }).join('');
+  const A=x.atr.map(o=>Object.assign({},o,{ed:o.auto?null:o.ed})), atr=A.map(o=>{ const r=Z218.rows.push(o)-1; return _z218Fila(o,r,x,i); }).join('');
+  const pd=Z218.pend&&Z218.pend.cid===x.id?'<div class="z218-q">Quitaste '+(Z218.pend.cop?'COP '+_z215Cop(Z218.pend.dif):'US$ '+_ec2(Z218.pend.dif))+' de “'+esc4(Z218.pend.con)+'”'
+    +'<button type="button" class="z-btn sm" data-z218="pasar">Pasar a la semana siguiente</button>'+(Z218.pend.fx?'':'<button type="button" class="z-btn sm" data-z218="dejar">Dejar así</button>')
+    +'<button type="button" class="z-btn q sm" data-z218="cancel">Cancelar</button></div>':'';
+  const hoy=_p14Iso(TODAY), monD=x.bol==='COP'?'COP':'USD';
+  const sel=(id,v)=>'<select class="z-in" id="'+id+'"><option'+(v==='COP'?' selected':'')+'>COP</option><option value="USD"'+(v!=='COP'?' selected':'')+'>US$</option></select>';
+  const llego=x.d==='c'&&c?'<div class="z218-f"><b>Llegó plata</b><input class="z-in n" id="z218m" placeholder="monto" inputmode="decimal">'+sel('z218mon',monD)+'<input class="z-in" type="date" id="z218f" value="'+hoy+'"><button type="button" class="z-btn" data-z218="cobro">Guardar</button></div>':'';
+  const cuota=c&&c.act!=='base'?'<div class="z218-f"><b>+ Cuota esta semana</b><input class="z-in" id="z218qc" placeholder="concepto" value="'+(x.cta==='ex'?'Extras':'')+'"><input class="z-in n" id="z218qm" placeholder="monto" inputmode="decimal">'+sel('z218qmon',monD)+'<button type="button" class="z-btn" data-z218="cuota">Agregar</button></div>':'';
+  const cargo=x.d==='c'&&c?'<div class="z218-f"><b>+ Cargo al estado de cuenta</b><input class="z-in" id="z218cc" placeholder="concepto"><input class="z-in n" id="z218cm" placeholder="US$" inputmode="decimal"><input class="z-in" type="date" id="z218cv" value="'+hoy+'"><button type="button" class="z-btn" data-z218="cargo">Agregar</button></div>':'';
+  const precios=x.cta==='mg'?_z218Precios(c.n):'';
+  const err=Z218.err?'<div class="z218-err">'+esc4(Z218.err)+'</div>':'';
+  const sw=c&&!x.extra?'<label class="z218-sw"><input type="checkbox" data-z218="caja"'+(c.enCaja?' checked':'')+'> Cuenta en la Caja'+(x.cta?' (las dos cuentas)':'')+'</label>':'';
+  const links=(c&&x.d==='c'?'<a href="#" data-z218="ec">Estado de cuenta</a>':'')+(c?'<a href="#" data-z218="plan">Plan completo</a>':'')+(x.bk?'<a href="#" data-z218="fijos">Fijos e impuestos</a>':'');
+  return '<div class="z218-p" id="z218p"><div class="z218-ph"><b>'+esc4(x.n)+'</b>'+_z26tag('idle',_z218Regla(x))+(x.bol?_z215Chip(x.bol):'')+'<span class="z-sp"></span>'+sw+'</div>'
+    +'<div class="z218-wk">'+Array.from({length:6},(v,k)=>chip(w0+k)).join('')+'</div>'
+    +(rows||'<div class="z218-vac">Nada en esta semana. Suelta aquí una cuota de otra semana.</div>')+pd
+    +(atr?'<div class="z218-sub">Vencido sin programar · no cuenta en la Caja hasta que lo pases a una semana</div>'+atr:'')
+    +err+llego+cuota+cargo+precios+(links?'<div class="z218-lk">'+links+'</div>':'')+'</div>'; }
+function _z218Precios(cli){ const L=(EQ||[]).filter(e=>e.cliente===cli&&_z217CtaF({tipo:'eq',reg:ECP[kOf(e)]||{}})==='mg'&&typeof prEstado==='function'&&['sin','provisional'].includes(prEstado(e)));
+  if(!L.length) return '';
+  return '<details class="z218-pr"><summary>Precios de pedidos sin factura ('+L.length+')</summary><div class="z218-prt">'
+    +L.map(e=>'<div class="z218-prr"><span><b>'+esc4(e.derrame||e.ordenId||'')+'</b> '+esc4(e.proj||'')+'</span><span class="z-mut">'+(prEstado(e)==='sin'?'sin precio':'provisional')+'</span>'
+      +'<input class="z-in n" data-z218="precio" data-k="'+esc4(kOf(e))+'" value="'+(precioVenta(e)>0?_ec2(precioVenta(e)):'')+'" placeholder="US$" aria-label="Precio"></div>').join('')+'</div></details>'; }
+function _z218HTML(){ let DD; try{ DD=_z218Datos(); }catch(e){ console.warn('v2.18 control',e); return ''; }
+  const i=DD.i, D=DD.D, ini=addD(_v3L0(),7*i), fin=addD(ini,6), E=DD.C.filter(x=>x.d==='c'), S=DD.C.filter(x=>x.d==='p'), x=DD.C.find(y=>y.id===Z218.sel);
+  return '<section class="z-box z218" id="z218"><div class="z-bh"><h3>Control</h3><span class="z218-nav"><button type="button" class="z-btn sm" data-z218="sem" data-i="'+(i-1)+'"'+(i<=0?' disabled':'')+' aria-label="Semana anterior">‹</button>'
+    +'<b>'+(i===0?'Esta semana':'Semana')+' · '+_z216Dia(_p14Iso(ini))+' al '+_z216Dia(_p14Iso(fin))+'</b><button type="button" class="z-btn sm" data-z218="sem" data-i="'+(i+1)+'"'+(i>=11?' disabled':'')+' aria-label="Semana siguiente">›</button></span>'
+    +'<span class="z-sp"></span><span class="z-def">cada circuito en su moneda</span></div>'
+    +_z218Kpi(D)+'<div class="z218-cols"><div><div class="z218-h">Entra</div>'+E.map(_z218Card).join('')+'</div><div><div class="z218-h">Sale</div>'+S.map(_z218Card).join('')+'</div></div>'
+    +(x?_z218Panel(x,DD):'')+'</section>'; }
+function _z218Pintar(){ const s=document.getElementById('z218'); if(!s) return; const t=document.createElement('div'); t.innerHTML=_z218HTML(); if(t.firstElementChild) s.replaceWith(t.firstElementChild); }
+/* ---- en el Tablero, debajo del sankey ---- */
+const _v2TableroAntes218=_v2Tablero;
+_v2Tablero=function(){ const r=_v2TableroAntes218.apply(this,arguments);
+  try{ const sk=document.getElementById('z27Sk'); if(sk&&!document.getElementById('z218')){ const t=document.createElement('div'); t.innerHTML=_z218HTML(); if(t.firstElementChild) sk.after(t.firstElementChild); } }catch(e){ console.warn('v2.18 control',e); }
+  return r; };
+/* ---- acciones ---- */
+function _z218Snap(){ return JSON.stringify({PLANES,PLANCHINA,PROM,CXPMIO,GASTOS,FINK:(typeof FINK!=='undefined'?FINK:null),ECX,ECP,ECA}); }
+function _z218Hecho(msg,snap){ Z218.err=''; try{ ZA.cache=null; }catch(e){} _z27HechoFn(msg,()=>{ const o=JSON.parse(snap); PLANES=o.PLANES; PLANCHINA=o.PLANCHINA; PROM=o.PROM; CXPMIO=o.CXPMIO; GASTOS=o.GASTOS;
+  if(o.FINK) FINK=o.FINK; ECX=o.ECX; ECP=o.ECP; ECA=o.ECA; try{ ZA.cache=null; }catch(e){} guardar4(); });
+  try{ ZA.cache=null; }catch(e){} }
+function _z218Err(t){ Z218.err=t; _z218Pintar(); }
+function _z218Sel(){ return _z218Circuitos().find(y=>y.id===Z218.sel)||null; }
+function _z218Iso(i){ const d=addD(_v3L0(),7*i); return _p14Iso(i===0&&d<TODAY?TODAY:d); }
+function _z218Mover(r,j){ const o=Z218.rows[r]; if(!o||!o.ed||j<0||j>11) return; Z218.pend=null; Z218.err='';
+  _z216Fecha(o.ed,_v3Mover(o.f||_z218Iso(Z218.i),j),'Pasa a la semana del '+_z216Dia(_p14Iso(addD(_v3L0(),7*j)))); }
+function _z218Monto(r,val){ const o=Z218.rows[r]; if(!o||!o.ed) return; const v=_z27Num(val), x=_z218Sel();
+  if(!isFinite(v)||v<0){ _z218Err('Escribe un monto válido'); return; } if(Math.abs(v-o.m)<0.005) return;
+  if(v<o.m){ Z218.pend={cid:x&&x.id,r,v,dif:o.m-v,con:o.con||'',cop:o.mon==='COP',fx:o.ed.tipo==='fx'}; Z218.err=''; _z218Pintar(); return; }
+  if(o.ed.tipo!=='lin'){ _z218Err('Una factura no puede ser mayor que su saldo'); return; }
+  const c=_v3Cp(o.ed.cp); if(!c) return; const s=_z218Snap();
+  _v3LinSet(c,c.act,o.ed.id,o.ed.cop?'cop':'m',o.ed.cop?Math.round(v):_z213r2(v)); _z218Hecho('Cuota en '+(o.ed.cop?'COP '+_z215Cop(v):'US$ '+_ec2(v)),s); }
+function _z218Pend(acc){ const P=Z218.pend; Z218.pend=null; if(!P||acc==='cancel'){ _z218Pintar(); return; } const o=Z218.rows[P.r]; if(!o||!o.ed){ _z218Pintar(); return; }
+  if(acc==='pasar') return void _z216Parcial(o.ed,o.f,String(P.v),o.m);
+  if(acc==='dejar'&&o.ed.tipo==='lin'){ const c=_v3Cp(o.ed.cp); if(!c) return; const s=_z218Snap();
+    if(P.v<0.005) _v3LinDel(c,c.act,o.ed.id); else _v3LinSet(c,c.act,o.ed.id,o.ed.cop?'cop':'m',o.ed.cop?Math.round(P.v):_z213r2(P.v));
+    _z218Hecho(P.v<0.005?'Cuota quitada':'Cuota en '+(o.ed.cop?'COP '+_z215Cop(P.v):'US$ '+_ec2(P.v)),s); } }
+function _z218Pagada(r){ const o=Z218.rows[r], x=_z218Sel(); if(!o||!x||!x.c) return; const c=x.c, hoy=_p14Iso(TODAY);
+  if(o.ed&&o.ed.tipo==='fx') return void _z2131FxPag(_v3Cp('pago:'+o.ed.acre),o.ed.id,true);
+  if(o.ed&&o.ed.tipo==='lin'){ const s=_z218Snap(), m=o.ed.cop?_z213r2(o.m/_z213Trm()):_z213r2(o.m);
+    if(z27Pagar(c.id,o.ed.id,{m,f:hoy,medio:'banco',ref:'Control'})) _z218Hecho('Pagada: '+(o.con||'cuota')+' · sale como "Ya salió"',s); return; }
+  if(c.id==='pago:otros'&&typeof FINK!=='undefined'){ const n=+((o.con||'').match(/cuota (\d+)/i)||[])[1], ord=((o.con||'').match(/(CO:[\w:]+)/)||[])[1];
+    const op=(FINK.ops||[]).find(p=>!ord||p.orden===ord); if(!op||!op.cuotas||!op.cuotas[n-1]) return void _z218Err('No encontré esa cuota de Finkargo');
+    const s=_z218Snap(); op.cuotas[n-1].pagada=true; fkSync(); _z218Hecho('Finkargo: cuota '+n+' pagada',s); } }
+function _z218Cobro(){ const x=_z218Sel(); if(!x||!x.c) return; const g=id=>{ const n=document.getElementById(id); return n?n.value:''; };
+  const m=_z27Num(g('z218m')), mon=g('z218mon')==='COP'?'COP':'USD', f=g('z218f')||_p14Iso(TODAY);
+  if(!(m>0)) return void _z218Err('Escribe el monto que llegó');
+  const trm=mon==='COP'?(_z2132TrmDia(f)||_p14Trm()):null, usd=mon==='COP'?_z213r2(m/trm):_z213r2(m);
+  const a=z27Cobrar(x.c.id,{m:usd,f,cop:mon==='COP'?Math.round(m):null,trm:trm?Math.round(trm*100)/100:null,nota:'Control',cta:x.cta||undefined}); if(!a) return;
+  Z218.err=''; _z27HechoFn('Llegó '+(mon==='COP'?'COP '+_z215Cop(m):'US$ '+_ec2(m))+' de '+x.n+' · abonado a su estado de cuenta',()=>_z27DesCobrar(a)); }
+function _z218Cuota(){ const x=_z218Sel(); if(!x||!x.c||x.c.act==='base') return; const g=id=>{ const n=document.getElementById(id); return n?n.value:''; };
+  const con=(g('z218qc')||'').trim(), m=_z27Num(g('z218qm')), cop=g('z218qmon')==='COP';
+  if(!con) return void _z218Err('Escribe el concepto de la cuota'); if(!(m>0)) return void _z218Err('Escribe el monto de la cuota');
+  const c=x.c, s=_z218Snap(), iso=_z218Iso(Z218.i), usd=cop?_z213r2(m/_z213Trm()):_z213r2(m); let id=null;
+  Z213.mudo++; try{ id=_v3LinAdd(c,c.act,iso,usd,con); if(cop&&id){ const r=_z213Raw(c,c.act,id); if(r){ r.mon='COP'; r.cop=Math.round(m); } } } finally{ Z213.mudo--; }
+  if(!id) return void _z218Err('No pude agregar la cuota');
+  try{ _z213Log(c,{v:c.act,id,n:con,k:'add',a:{f:iso,m:usd,cop:cop?Math.round(m):null}}); }catch(e){}
+  _z218Hecho('Cuota agregada: '+con+' · '+(cop?'COP '+_z215Cop(m):'US$ '+_ec2(m)),s); }
+function _z218Cargo(){ const x=_z218Sel(); if(!x||!x.c) return; const g=id=>{ const n=document.getElementById(id); return n?n.value:''; };
+  const con=(g('z218cc')||'').trim(), m=_z27Num(g('z218cm')), v=g('z218cv')||'';
+  if(!con) return void _z218Err('Escribe el concepto del cargo'); if(!(m>0)) return void _z218Err('Escribe el valor del cargo en US$');
+  const s=_z218Snap(), id='ecx'+((typeof _gidNuevo==='function')?_gidNuevo().replace(/^sp/,''):Date.now().toString(36));
+  const r={id,cliente:x.c.n,tipo:'cargo',pedido:con,equipo:'',proyecto:'',etd:'',valor:_z213r2(m),abonado:0,vence:v,nota:'Control',tercero:'',pagoT:false}; if(x.cta) r.cta=x.cta;
+  ECX.push(r); _z218Hecho('Cargo agregado al estado de cuenta: '+con+' · US$ '+_ec2(m),s); }
+function _z218Precio(k,val){ const e=(EQ||[]).find(y=>kOf(y)===k); if(!e) return; const v=_z27Num(val); if(!isFinite(v)||v<0) return void _z218Err('Escribe un precio válido');
+  const de=precioVenta(e); if(!_prPoner(e,v,'Control')) return; try{ sincronizarPrecios(); }catch(err){}
+  _z27HechoFn((e.derrame||k)+': precio US$ '+_ec2(v),()=>{ _prPoner(e,de,'Deshacer'); try{ sincronizarPrecios(); }catch(err){} }); }
+document.addEventListener('click',e=>{ const t=e.target&&e.target.closest&&e.target.closest('[data-z218]'); if(!t||!t.closest('#z218')) return; const a=t.dataset.z218;
+  try{
+    if(a==='sel'){ Z218.sel=Z218.sel===t.dataset.id?null:t.dataset.id; Z218.pend=null; Z218.err=''; _z218Pintar(); return; }
+    if(a==='sem'){ Z218.i=Math.max(0,Math.min(11,+t.dataset.i)); Z218.pend=null; _z218Pintar(); return; }
+    if(a==='wk'){ Z218.i=+t.dataset.w; Z218.pend=null; _z218Pintar(); return; }
+    if(a==='mv'){ const o=Z218.rows[+t.dataset.r]; if(!o) return; const w=o.f?_v3Wk(o.f):Z218.i; return void _z218Mover(+t.dataset.r,Math.max(0,(w<0?Z218.i:w))+(+t.dataset.d)); }
+    if(a==='pag') return void _z218Pagada(+t.dataset.r);
+    if(a==='pasar'||a==='dejar'||a==='cancel') return void _z218Pend(a);
+    if(a==='cobro') return void _z218Cobro();
+    if(a==='cuota') return void _z218Cuota();
+    if(a==='cargo') return void _z218Cargo();
+    if(a==='ec'||a==='plan'||a==='fijos'){ e.preventDefault(); const x=_z218Sel(); if(!x) return;
+      if(a==='ec'){ navTo('clientes'); ECSEL=x.c.n; try{ Z217.vista=x.cta==='ex'?'ex':'mg'; Z2171.libres=false; }catch(err){} renderClientes(); return; }
+      if(a==='plan'){ Z213.vista='cuotas'; Z213.cp=x.c.id; Z213.marc={}; navTo('planes'); renderPlanes(); return; }
+      navTo('porpagar'); return; }
+  }catch(err){ console.warn('v2.18',err); } });
+document.addEventListener('change',e=>{ const t=e.target; if(!t||!t.dataset||!t.dataset.z218||!t.closest('#z218')) return; const a=t.dataset.z218;
+  try{
+    if(a==='m') return void _z218Monto(+t.dataset.r,t.value);
+    if(a==='caja'){ const x=_z218Sel(); if(!x||!x.c) return; const on=t.checked, id=x.c.id; v3EnCaja(id,on);
+      return void _z27HechoFn(x.n+(on?' vuelve a la Caja':' sale de la Caja (no se borra nada)'),()=>v3EnCaja(id,!on)); }
+    if(a==='precio') return void _z218Precio(t.dataset.k,t.value);
+  }catch(err){ console.warn('v2.18',err); } });
+document.addEventListener('keydown',e=>{ if(e.key!=='Enter') return; const t=e.target; if(!t||!t.closest||!t.closest('#z218')) return;
+  if(t.id==='z218m') return void _z218Cobro(); if(t.id==='z218qm'||t.id==='z218qc') return void _z218Cuota(); if(t.id==='z218cm'||t.id==='z218cc') return void _z218Cargo(); });
+document.addEventListener('dragstart',e=>{ const r=e.target&&e.target.closest&&e.target.closest('#z218 .z218-r[data-z218r]'); if(!r) return; Z218.drag=+r.dataset.z218r; try{ e.dataTransfer.setData('text/plain',r.dataset.z218r); e.dataTransfer.effectAllowed='move'; }catch(err){} });
+document.addEventListener('dragover',e=>{ const w=e.target&&e.target.closest&&e.target.closest('#z218 .z218-w'); if(!w||Z218.drag==null) return; e.preventDefault();
+  document.querySelectorAll('#z218 .z218-w.drop').forEach(x=>{ if(x!==w) x.classList.remove('drop'); }); w.classList.add('drop'); });
+document.addEventListener('dragleave',e=>{ const w=e.target&&e.target.closest&&e.target.closest('#z218 .z218-w'); if(w&&!w.contains(e.relatedTarget)) w.classList.remove('drop'); });
+document.addEventListener('drop',e=>{ const w=e.target&&e.target.closest&&e.target.closest('#z218 .z218-w'); if(!w||Z218.drag==null) return; e.preventDefault(); const r=Z218.drag; Z218.drag=null; _z218Mover(r,+w.dataset.w); });
+document.addEventListener('dragend',()=>{ Z218.drag=null; document.querySelectorAll('#z218 .z218-w.drop').forEach(x=>x.classList.remove('drop')); });
+
+/* ---- Planes › Semana desaparece (2a): su lugar es el Control ---- */
+const _z213SegAntes218=_z213Seg;
+_z213Seg=function(){ return _z213SegAntes218.apply(this,arguments).replace(/<button type="button" data-z216="vista"[^>]*>Semana<\/button>/,''); };
+const _renderPlanesAntes218=renderPlanes;
+renderPlanes=function(){ if(typeof Z213!=='undefined'&&Z213.vista==='sem') Z213.vista='cuotas'; return _renderPlanesAntes218.apply(this,arguments); };
+z216Abrir=function(i){ Z218.i=Math.max(0,Math.min(11,+i||0)); navTo('hoy'); try{ _v2Tablero(); }catch(e){}
+  const s=document.getElementById('z218'); if(s) try{ s.scrollIntoView({block:'start'}); }catch(e){} };
+</script>

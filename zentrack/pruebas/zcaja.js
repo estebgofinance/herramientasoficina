@@ -10,6 +10,7 @@ const {chromium}=require('playwright-core');const fs=require('fs');
     if(u.includes('xlsx.full.min.js'))return r.fulfill({body:fs.readFileSync(require.resolve('xlsx/dist/xlsx.full.min.js'),'utf8'),contentType:'text/javascript'});
     if(u.startsWith('http'))return r.fulfill({body:'',contentType:'text/javascript'});return r.continue();});
   await p.goto('file://'+__dirname+'/ASM4.html'); await p.waitForTimeout(400);
+  await p.evaluate(()=>{ try{ P14._monUser=true; P14.mon='usd'; }catch(e){} });   /* v2.19: la Caja abre por moneda; esta prueba revisa la tabla en US$ */
   await p.evaluate(()=>verifyOpen()); await p.setInputFiles('#reportFile',['DET3.xlsx','OR2.xlsx']);
   await p.waitForFunction(()=>WIZ.loaded&&WIZ.work&&WIZ.work.length,null,{timeout:60000});
   await p.evaluate(()=>{wizGo(2);wizApprove();CLI['Solenium'].interno=true;}); await p.waitForTimeout(300);

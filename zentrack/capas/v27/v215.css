@@ -1,0 +1,15 @@
+/* v2.15 · Moneda por contraparte y Caja por moneda */
+.z-tag.z215-cop{background:var(--z-ok-s);color:var(--z-ok)}
+.z-tag.z215-usd{background:var(--z-info-s);color:var(--z-info)}
+.z215-seg{display:inline-flex;border:1px solid var(--z-idle-s);border-radius:999px;overflow:hidden;vertical-align:middle}
+.z215-seg button{font:600 13px inherit;font-family:inherit;border:0;background:transparent;color:var(--z-idle);padding:4px 14px;cursor:pointer}
+.z215-seg button.on.cop{background:var(--z-ok);color:#fff}
+.z215-seg button.on.usd{background:var(--z-info);color:#fff}
+.z215-seg button:focus-visible{outline:2px solid var(--z-orange);outline-offset:1px}
+.z215-p{max-width:72ch;margin:4px 0 10px}
+.z215-t td{vertical-align:middle}
+#z215Caja tr.z215-g td{background:var(--z-idle-s);font-size:13px;padding-top:10px}
+#z215Caja tr.z215-fxr td,#z215Caja tr.z215-cam td{font-style:italic}
+.z215-pc{display:block;margin-top:4px;font-size:13px}
+.z215-pc input{width:150px;margin-left:4px}
+.z215-mc{margin-left:6px;padding:0 4px}

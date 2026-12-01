@@ -18,7 +18,8 @@ const {chromium}=require('playwright-core');const fs=require('fs');
     if(u.includes('pdf.min.js'))return r.fulfill({body:fs.readFileSync(require.resolve('pdfjs-dist/build/pdf.min.js'),'utf8'),contentType:'text/javascript'});
     if(u.startsWith('http'))return r.fulfill({body:'',contentType:'text/javascript'});return r.continue();});
   await p.goto('file://'+__dirname+'/ASM4.html'); await p.waitForTimeout(400);
-  ok('versión v2.13.2 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.13.2'));
+  await p.evaluate(()=>{ try{ P14._monUser=true; P14.mon='usd'; }catch(e){} });   /* v2.19: la Caja abre por moneda; esta prueba revisa la tabla en US$ */
+  ok('versión v2.20 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.20'));
   /* ---- datos reales del 23/30-oct, sin Magnum ni TIBA cargados ---- */
   await p.evaluate(s=>{applyState(JSON.parse(s));refreshAll();},fs.readFileSync(__dirname+'/RESP.json','utf8'));
   await p.evaluate(()=>navTo('config')); await p.waitForTimeout(150);

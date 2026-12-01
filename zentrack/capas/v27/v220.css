@@ -1,0 +1,3 @@
+/* v2.20 · cuota comprometida en pesos y dólares: los dos montos en una sola fila */
+.z220-m{display:flex;flex-direction:column;gap:4px;align-items:flex-end}
+.z13-t tr.z220 td{vertical-align:top}

@@ -35,7 +35,9 @@ async function malFormado(fx){ const z=await JSZip.loadAsync(fs.readFileSync(fx)
   await p.evaluate(s=>{applyState(JSON.parse(s));refreshAll();},fs.readFileSync(__dirname+'/RESP.json','utf8'));
   await p.evaluate(()=>navTo('config')); await p.waitForTimeout(150);
   await p.setInputFiles('#pkFile','DATOS.json'); await p.waitForFunction(()=>PKPREV,null,{timeout:10000}); await p.evaluate(()=>pkAplicar());
-  const T=await p.evaluate(()=>{const t=ecTotales('Solenium');return {valor:t.valor,abonado:t.abonado,saldo:t.saldo,vencido:t.vencido};});
+  /* v2.17: Solenium sale en dos cuentas; las cifras de arriba y del Excel son de cada cuenta (T = Minigranjas, TE = Extras) */
+  const T=await p.evaluate(()=>{const t=_z217Con('mg',()=>ecTotales('Solenium'));return {valor:t.valor,abonado:t.abonado,saldo:t.saldo,vencido:t.vencido};});
+  const TE=await p.evaluate(()=>{const t=_z217Con('ex',()=>ecTotales('Solenium'));return {valor:t.valor,abonado:t.abonado,saldo:t.saldo,vencido:t.vencido};});
   const antes=await p.evaluate(()=>serializeState());
   /* ---- PDF ---- */
   const h=await p.evaluate(()=>_ecPdfHTML('Solenium'));
@@ -58,17 +60,18 @@ async function malFormado(fx){ const z=await JSZip.loadAsync(fs.readFileSync(fx)
   const mal=await malFormado(fx);
   ok('Excel lo puede abrir: las piezas de cada hoja van en el orden que exige el formato'+(mal.length?' · '+mal.join(' | '):''),mal.length===0);
   const wb=new ExcelJS.Workbook(); await wb.xlsx.readFile(fx); fs.unlinkSync(fx);
-  ok('tres hojas: Estado de cuenta, Fecha a fecha, Abonos',wb.worksheets.map(w=>w.name).join('|')==='Estado de cuenta|Fecha a fecha|Abonos');
-  const ws=wb.getWorksheet('Estado de cuenta'), V=c=>{const v=c.value;return v&&typeof v==='object'&&'result' in v?v.result:v;};
-  let tot=null, subOk=true, nSub=0, fk=null;
-  ws.eachRow((row,rn)=>{ const a=String(V(row.getCell(1))||'');
-    if(a==='TOTAL') tot=[5,6,7].map(i=>V(row.getCell(i)));
+  ok('Resumen y tres hojas por cuenta: estado de cuenta, fecha a fecha y abonos',wb.worksheets.map(w=>w.name).join('|')==='Resumen|Minigranjas|Minigranjas · fecha a fecha|Minigranjas · abonos|Extras Solenium|Extras Solenium · fecha a fecha|Extras Solenium · abonos');
+  const ws=wb.getWorksheet('Minigranjas'), wsE=wb.getWorksheet('Extras Solenium'), V=c=>{const v=c.value;return v&&typeof v==='object'&&'result' in v?v.result:v;};
+  let tot=null, totE=null, subOk=true, nSub=0, fk=null;
+  [ws,wsE].forEach(W=>W.eachRow((row,rn)=>{ const a=String(V(row.getCell(1))||'');
+    if(a==='TOTAL'){ if(W===ws) tot=[5,6,7].map(i=>V(row.getCell(i))); else totE=[5,6,7].map(i=>V(row.getCell(i))); }
     if(/^Subtotal /.test(a)){ nSub++; [5,6,7].forEach(i=>{ const fo=row.getCell(i).value.formula, refs=fo.replace(/^SUM\(|\)$/g,'').split(',');
-      const s=refs.reduce((acc,r)=>acc+(+V(ws.getCell(r))||0),0); if(Math.abs(s-V(row.getCell(i)))>0.01) subOk=false; }); }
-    if(/^Finkargo/.test(a)&&fk===null) fk=rn; });
+      const s=refs.reduce((acc,r)=>acc+(+V(W.getCell(r))||0),0); if(Math.abs(s-V(row.getCell(i)))>0.01) subOk=false; }); }
+    if(W===wsE&&/^Finkargo/.test(a)&&fk===null) fk=rn; }));
   ok('TOTAL del Excel = estado de cuenta ('+(tot||[]).map(x=>fmt(+x)).join(' / ')+')',tot&&Math.abs(tot[0]-T.valor)<0.01&&Math.abs(tot[1]-T.abonado)<0.01&&Math.abs(tot[2]-T.saldo)<0.01);
+  ok('TOTAL de Extras = su cuenta ('+(totE||[]).map(x=>fmt(+x||0)).join(' / ')+')',totE&&Math.abs((+totE[0]||0)-TE.valor)<0.01&&Math.abs((+totE[1]||0)-TE.abonado)<0.01&&Math.abs((+totE[2]||0)-TE.saldo)<0.01);
   ok('los '+nSub+' subtotales son fórmulas que suman sus filas',nSub>=4&&subOk);
-  const nota=fk&&ws.getRow(fk+1), qs=fk?[2,3,4].map(i=>ws.getRow(fk+i)):[];
+  const nota=fk&&wsE.getRow(fk+1), qs=fk?[2,3,4].map(i=>wsE.getRow(fk+i)):[];
   ok('Finkargo: debajo va la nota del préstamo y sus 3 cuotas, plegables',nota&&/Préstamo de Finkargo/.test(String(V(nota.getCell(2))))&&nota.outlineLevel===1&&qs.every(r=>r.outlineLevel===1&&/Cuota/.test(String(V(r.getCell(2))))));
   const af=ws.autoFilter, afOk=typeof af==='string'?/^A12:/.test(af):!!(af&&af.from&&(af.from.row===12||af.from==='A12'));
   ok('encabezado fijo y filtros en la fila 12',ws.views[0].ySplit===12&&afOk);
@@ -86,9 +89,9 @@ async function malFormado(fx){ const z=await JSZip.loadAsync(fs.readFileSync(fx)
     return bo.top&&bo.bottom&&(L!=='B'||bo.left)&&(L!=='F'||bo.right);}));
   ok('los encabezados de números no van a la derecha (el botón del filtro los tapaba)',[5,6,7,9].every(i=>!(ws.getRow(12).getCell(i).alignment||{}).horizontal));
   ok('"Vencido …" del grupo se ve completo: la celda de al lado va vacía',ws.getRow(13).getCell(9).value===null&&/^Vencido /.test(String(V(ws.getRow(13).getCell(8)))));
-  const w2=wb.getWorksheet('Fecha a fecha'); let s2=0, ult=null; w2.eachRow((row,rn)=>{ if(rn>3){ s2+=+V(row.getCell(2))||0; ult=V(row.getCell(3)); } });
+  const w2=wb.getWorksheet('Minigranjas · fecha a fecha'); let s2=0, ult=null; w2.eachRow((row,rn)=>{ if(rn>3){ s2+=+V(row.getCell(2))||0; ult=V(row.getCell(3)); } });
   ok('"Fecha a fecha" suma el saldo y el acumulado llega al saldo ('+fmt(s2)+')',Math.abs(s2-T.saldo)<0.05&&Math.abs(ult-T.saldo)<0.05);
-  const w3=wb.getWorksheet('Abonos'); let ab=null; w3.eachRow(row=>{ if(V(row.getCell(1))==='Total') ab=V(row.getCell(2)); });
+  const w3=wb.getWorksheet('Minigranjas · abonos'); let ab=null; w3.eachRow(row=>{ if(V(row.getCell(1))==='Total') ab=V(row.getCell(2)); });
   ok('"Abonos" suma lo pagado',ab!==null&&Math.abs(ab-T.abonado)<0.01);
   let notaInt=false; w3.eachRow(row=>{ if(/columna Abonado|aplicados directamente/i.test(String(V(row.getCell(5))||''))) notaInt=true; });
   ok('y no trae la nota interna de "columna Abonado" (lo ve el cliente)',!notaInt);

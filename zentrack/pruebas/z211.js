@@ -18,7 +18,8 @@ const foto=()=>{ const X=p14Calc('pago'), r=x=>Math.round(x*100)/100, o={W0:_p14
   const errs=[]; p.on('pageerror',e=>errs.push(''+e)); p.on('dialog',d=>d.accept());
   await p.clock.setFixedTime(new Date(2026,9,30,10,0,0));
   await p.goto('file://'+__dirname+'/ASM4.html'); await p.waitForTimeout(400);
-  ok('versión v2.13.2 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.13.2'));
+  await p.evaluate(()=>{ try{ P14._monUser=true; P14.mon='usd'; }catch(e){} });   /* v2.19: la Caja abre por moneda; esta prueba revisa la tabla en US$ */
+  ok('versión v2.20 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.20'));
   ok('arriba se ve la fecha con la que calcula',await p.evaluate(()=>document.getElementById('zdFecha').textContent==='Hoy · vie 30-oct-2026'));
   await p.evaluate(s=>{applyState(JSON.parse(s));refreshAll();},fs.readFileSync(__dirname+'/RESP.json','utf8'));
   await p.evaluate(()=>navTo('config')); await p.waitForTimeout(100);
@@ -102,6 +103,7 @@ const foto=()=>{ const X=p14Calc('pago'), r=x=>Math.round(x*100)/100, o={W0:_p14
   const a=await p.evaluate(foto);
   const p2=await ctx.newPage(); p2.on('dialog',d=>d.accept()); await p2.clock.setFixedTime(new Date(2026,10,2,8,0,0));
   await p2.goto('file://'+__dirname+'/ASM4.html'); await p2.waitForTimeout(400); await p2.evaluate(s=>{applyState(JSON.parse(s));refreshAll();},est0);
+  await p2.evaluate(()=>{ try{ P14._monUser=true; P14.mon='usd'; }catch(e){} });   /* v2.19: la Caja abre por moneda; esta prueba revisa la tabla en US$ */
   const fr=await p2.evaluate(foto); const dif=Object.keys(fr).filter(k=>JSON.stringify(fr[k])!==JSON.stringify(a[k]));
   ok('la Caja queda igual que si la abriera ese día'+(dif.length?' (difiere: '+dif.join(', ')+')':''),dif.length===0);
   await p2.close();

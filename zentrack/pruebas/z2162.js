@@ -1,0 +1,46 @@
+/* v2.16.2 · Actualización preparada: paso "mover" (una cuota del acuerdo vigente cambia de fecha, con su nota: pago 1 de los shelters de Enexa al 27-nov).
+   Hoy fijado en 30-oct-2026, TRM oficial 4,000. Usa RESP.json, DATOS.json, DET23.xlsx y OR23.xlsx (fuera del repo). Cifras inventadas. */
+const {chromium}=require('playwright-core');const fs=require('fs');
+(async()=>{
+  const b=await chromium.launch({executablePath:process.env.CHROMIUM||'/opt/pw-browsers/chromium'}).catch(()=>chromium.launch());
+  let n=0,f=0; const ok=(t,c)=>{c?n++:f++;console.log((c?'  OK   ':'  FALLA ')+t);};
+  const ctx=await b.newContext({viewport:{width:1440,height:900}}); const p=await ctx.newPage();
+  const errs=[]; p.on('pageerror',e=>errs.push(''+e)); p.on('dialog',d=>d.accept());
+  await p.clock.setFixedTime(new Date(2026,9,30,10,0,0));
+  await ctx.route('**/*',r=>{const u=r.request().url();
+    if(u.includes('xlsx.full.min.js'))return r.fulfill({body:fs.readFileSync(require.resolve('xlsx/dist/xlsx.full.min.js'),'utf8'),contentType:'text/javascript'});
+    if(u.startsWith('http'))return r.fulfill({body:'',contentType:'text/javascript'});return r.continue();});
+  await p.goto('file://'+__dirname+'/ASM4.html'); await p.waitForTimeout(400);
+  ok('versión v2.20 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.20'));
+  await p.evaluate(s=>{applyState(JSON.parse(s));refreshAll();},fs.readFileSync(__dirname+'/RESP.json','utf8'));
+  await p.evaluate(()=>navTo('config')); await p.waitForTimeout(100);
+  await p.setInputFiles('#pkFile','DATOS.json'); await p.waitForFunction(()=>PKPREV&&PKPREV.res,null,{timeout:10000}); await p.evaluate(()=>pkAplicar());
+  await p.setInputFiles('#v2File',['DET23.xlsx','OR23.xlsx']);
+  await p.waitForFunction(()=>WIZ&&WIZ.loaded,null,{timeout:30000});
+  await p.evaluate(()=>{ WIZ.work.forEach(w=>{ if(!(''+w.proj).trim()) w.proj='(sin nombre)'; }); wizGo(2); wizGo(3); wizGo(4); wizApprove(); }); await p.waitForTimeout(800);
+  await p.evaluate(()=>{ try{ rosAplicar(); }catch(e){} TRMOF['2026-10-30']={v:4000,f:'oficial',desde:'2026-10-30',hasta:'2026-11-03'}; });
+  const llaves0=await p.evaluate(()=>Object.keys(JSON.parse(serializeState())).sort().join(','));
+  const CP='cobro:Enexa S.A.S';
+  const A=await p.evaluate(CP=>{ let c=_v3Cp(CP); _z27Crear(c,[{f:'2026-11-05',m:1000,c:'Trackers'}],'Plan prueba',true);
+    _ztpCuotas({tipo:'cuotas',nombre:'x',cp:CP,lineas:[{f:'2026-10-28',dest:'Shelters · 60 %',cop:8000000},{f:'2026-10-28',dest:'China · 30 %',cop:2000000}]});
+    const sem0=()=>{ const X=p14Calc('pago'); return Math.round(((X.v3&&X.v3.cli&&X.v3.cli[_v3Cp(CP).n])||[0])[0]); };
+    const antes=sem0();
+    const paso={tipo:'mover',nombre:'Enexa: pago 1',cp:CP,lineas:[{dest:'Shelters · 60 %',cop:8000000,de:'2026-10-28',a:'2026-10-30'},{dest:'China · 30 %',cop:2000000,de:'2026-10-28',a:'2026-10-30'}]};
+    const r=_ztpMover(paso); c=_v3Cp(CP); const L=_v3Lin(c,c.act).filter(l=>/·/.test(l.c||'')).map(l=>l.f+' '+l.c).sort();
+    const log=((_v2Plan(CP)||{}).log||[]).filter(e=>e.k==='f').length, despues=sem0();
+    const r2=_ztpMover(JSON.parse(JSON.stringify(paso)));
+    const p3={tipo:'mover',nombre:'nada',cp:'cobro:Ingenio Verde Ingev S.A.S',lineas:[{dest:'x',m:1,de:'2026-01-01',a:'2026-01-02'}]}; const r3=_ztpMover(p3);
+    return {r,L,log,antes,despues,r2,r3,n3:p3.nombre}; },CP);
+  ok('mueve las dos cuotas del 28-oct (vencidas, no contaban) al 30-oct, con su nota ('+A.L.join(' / ')+')',A.r&&A.L.join('|')==='2026-10-30 China · 30 %|2026-10-30 Shelters · 60 %'&&A.log===2);
+  ok('y la Caja de esta semana las cuenta: COP 10,000,000 = US$ 2,500 ('+A.antes+' → '+A.despues+')',A.despues-A.antes===2500);
+  ok('repetirlo no cambia nada',A.r2===false);
+  ok('si la contraparte no tiene acuerdo propio no hace nada y lo dice ('+A.n3+')',A.r3===false&&/no se movió/.test(A.n3));
+  const B=await p.evaluate(async CP=>{ const c=_v3Cp(CP), l=_v3Lin(c,c.act).find(x=>x.c==='Trackers');
+    window.ZT_PENDIENTE=[{id:'prueba-2162',titulo:'Prueba v2.16.2',resumen:'Mover.',pasos:[{tipo:'mover',nombre:'Trackers al 12-nov',cp:CP,lineas:[{dest:'Trackers',m:1000,de:'2026-11-05',a:'2026-11-12'}]}]}];
+    const h=await ztPendiente(); const l2=_v3Lin(_v3Cp(CP),c.act).find(x=>x.c==='Trackers'); const h2=await ztPendiente();
+    return {h:h&&h.length,f:l2&&l2.f,h2,anot:!!(CONFIG.cambios||{})['pendiente:prueba-2162']}; },CP);
+  ok('el paquete con "mover" se aplica una vez y queda anotado',B.h===1&&B.f==='2026-11-12'&&B.h2===null&&B.anot);
+  ok('no hay llaves nuevas en el estado',await p.evaluate(()=>Object.keys(JSON.parse(serializeState())).sort().join(','))===llaves0);
+  ok('sin errores de página'+(errs.length?': '+errs.slice(0,2).join(' | '):''),errs.length===0);
+  console.log('\n'+n+' OK · '+f+' fallas'); await b.close(); process.exit(f?1:0);
+})();

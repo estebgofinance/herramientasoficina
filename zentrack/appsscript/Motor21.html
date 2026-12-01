@@ -1,0 +1,598 @@
+<script>
+
+/* ===================================================================
+   v2.14.1 · Actualización preparada: agregar cuotas a un acuerdo y reprogramar una línea del estado de cuenta
+   Esteban (19-nov-2026) pidió dejar listo, al desplegar, el plan de pago de los shelters y del inversor de Enexa.
+   Pasos nuevos de ZT_PENDIENTE (los dos se pueden repetir sin duplicar nada):
+   - {tipo:'cuotas', nombre, cp, lineas:[{f, dest, m | cop}], renombrar?}
+       agrega cuotas al acuerdo vigente de esa contraparte, igual que la fila de agregar de Planes (con su nota y,
+       si viene "cop", en pesos). Una cuota con la misma fecha y concepto ya está: no se repite. Si la contraparte no
+       tiene acuerdo propio (automático), no hace nada y el nombre del paso lo dice. "renombrar" cambia el nombre
+       del acuerdo vigente.
+   - {tipo:'ecxCuotas', nombre, cliente, pedido, esperado:{valor}, standby:false, cuotas:[{concepto,monto,vence}]}
+       reprograma una línea de "otros productos" del estado de cuenta: deja las cuotas que ya tienen abonos y
+       cambia las que no tienen nada abonado por las nuevas; con standby:false la vuelve al estado de cuenta.
+       Si el valor no es el esperado o una cuota que se cambiaría tiene abonos, no la toca y el nombre lo dice.
+   Estado: no agrega llaves.
+   =================================================================== */
+function _z2141Nota(paso,t){ if(paso&&!/\(no se /.test(paso.nombre||'')) paso.nombre=(paso.nombre||'Paso')+' ('+t+')'; }
+function _ztpCuotas(paso){ const c=_v3Cp(paso.cp);
+  if(!c){ _z2141Nota(paso,'no se agregó: no encontré a '+(paso.cp||'').replace(/^(cobro|pago):/,'')); return false; }
+  if(c.act==='base'){ _z2141Nota(paso,'no se agregó: '+c.n+' no tiene acuerdo propio'); return false; }
+  const pc=_z213EnPC(c,c.act), su=_z213SoloUsd(c); let n=0;
+  (paso.lineas||[]).forEach(L=>{ const f=L.f, d=_p14D(f), dest=pc?'':(L.dest||''), cop=L.cop!=null&&!su?Math.round(+L.cop):null;
+    const usd=cop?_z213r2(cop/_z213Trm()):_z213r2(+L.m||0); if(!d||!(usd>0)) return;
+    if(_v3Lin(c,c.act).some(l=>l.f===f&&(l.c||'')===dest&&(pc?Math.abs(l.m-usd)<0.005:true))) return;
+    let id=null; Z213.mudo++;
+    try{ id=_v3LinAdd(c,c.act,f,usd,dest); if(cop&&id){ const x=_z213Raw(c,c.act,id); if(x){ x.mon='COP'; x.cop=cop; } } } finally{ Z213.mudo--; }
+    if(id){ _z213Log(c,{v:c.act,id,n:dest,k:'add',a:{f,m:usd,cop}}); n++; } });
+  if(paso.renombrar){ const p=_v2Plan(c.id), v=p&&(p.versiones||[]).find(x=>x.id===c.act); if(v) v.nombre=paso.renombrar; }
+  return n>0; }
+function _ztpEcxCuotas(paso){ const x=(ECX||[]).find(o=>o.cliente===paso.cliente&&(o.pedido||'')===paso.pedido);
+  if(!x){ _z2141Nota(paso,'no se cambió: no encontré '+paso.pedido+' de '+paso.cliente); return false; }
+  const E=paso.esperado||{};
+  if(E.valor!=null&&Math.abs((+x.valor||0)-E.valor)>0.5){ _z2141Nota(paso,'no se cambió: su valor ya no es '+fmtUSDs(E.valor)); return false; }
+  const Q=Array.isArray(x.cuotas)?x.cuotas:[], nueva=(paso.cuotas||[]).map(q=>({concepto:q.concepto||'',monto:_z27r2(q.monto),vence:q.vence||'',abonado:0}));
+  /* las cuotas con abonos quedan donde están (los abonos las señalan por su posición); las demás se cambian */
+  let k=Q.length; while(k>0&&!((+Q[k-1].abonado||0)>0.005)) k--;
+  if(Q.slice(0,k).some(q=>!((+q.abonado||0)>=(+q.monto||0)-0.005))){ _z2141Nota(paso,'no se cambió: tiene una cuota con abonos que no está completa'); return false; }
+  const ya=Q.slice(k), igual=ya.length===nueva.length&&ya.every((q,i)=>q.vence===nueva[i].vence&&Math.abs((+q.monto||0)-nueva[i].monto)<0.005);
+  if(!igual) x.cuotas=Q.slice(0,k).concat(nueva);
+  if(paso.standby===false&&x.standby) delete x.standby;
+  return !igual; }
+_ztpUno=async function(P,hecho){
+  for(const paso of (P.pasos||[])){
+    if(paso.tipo==='json'){ PKPREV=Object.assign(pkLeer(paso.obj),{archivo:paso.nombre}); pkAplicar(); hecho.push(paso.nombre); }
+    else if(paso.tipo==='abono'){ _ztpAbono(paso); hecho.push(paso.nombre); }
+    else if(paso.tipo==='reaplicar'){ _ztpReaplicar(paso); hecho.push(paso.nombre); }
+    else if(paso.tipo==='cuotaCop'){ _ztpCuotaCop(paso); hecho.push(paso.nombre); }
+    else if(paso.tipo==='cuotas'){ _ztpCuotas(paso); hecho.push(paso.nombre); }
+    else if(paso.tipo==='ecxCuotas'){ _ztpEcxCuotas(paso); hecho.push(paso.nombre); }
+    else if(paso.tipo==='excel'){
+      const files=(paso.archivos||[]).map(a=>new File([_ztpB64(a.b64)],a.nombre,{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+      WIZ.loaded=false; WIZ.work=null; WIZ.err=null; await v2CargarArchivos({files});
+      await _ztpEsperar(()=>WIZ&&(WIZ.err||(WIZ.loaded&&WIZ.work&&WIZ.work.length)),90000);
+      if(WIZ.err) throw new Error(WIZ.err);
+      wizGo(2); wizGo(3); wizGo(4); wizApprove(); await new Promise(r=>setTimeout(r,700)); hecho.push(paso.nombre); }
+  }
+  CONFIG.cambios[_ztpLlave(P)]={f:new Date().toISOString(),titulo:P.titulo||'',pasos:hecho.slice()}; };
+/* ===================================================================
+   v2.14.3 · Facturas de Magnum y TIBA pagadas: "Ya salió" en la semana en que se pagan
+   Esteban (19-nov-2026): "ajústalo para que se vea como ya salió". Una factura marcada "Pagada" salía de la Caja
+   sin más, y la semana se veía con menos salidas de las reales (v2.9.1 solo sumaba los pagos de Planes).
+   - Al marcar "Pagada" (Planes, Proveedores o el Excel de trabajo) se guarda en la misma marca de CXPMIO la fecha
+     (pagadaF = hoy), el monto y la moneda de la factura (pagadaM, pagadaMon). Así sigue contando aunque la factura
+     ya no venga en el siguiente estado de cuenta. "Desmarcar" lo borra.
+   - La Caja (p14Calc) suma en esta semana, como "Ya salió", las facturas pagadas con fecha de lunes a domingo de
+     esta semana; las de pesos, a la TRM oficial de ese día. Marcas viejas sin fecha no cuentan.
+   - Excel de trabajo: el Resumen trae "Ya entró esta semana" y "Ya salió esta semana" (lo registrado del lunes a
+     hoy, que en las hojas ya no falta), para que siga dando lo mismo que la Caja.
+   Estado: no agrega llaves (solo campos dentro de CXPMIO).
+   =================================================================== */
+const _Z2143ACRE={magnum:{fila:'mag',n:'Magnum'},tiba:{fila:'tiba',n:'TIBA'}};
+function _z2143Marca(k,on){ const i=k.indexOf(':'), acre=k.slice(0,i), id=k.slice(i+1);
+  if(!(acre in _Z2143ACRE)) return;
+  if(on){ const m=CXPMIO[k]=CXPMIO[k]||{}; if(m.pagadaF) return;
+    const f=((CXP[acre]&&CXP[acre].facturas)||[]).find(x=>''+x.id===id);
+    m.pagadaF=_p14Iso(TODAY); if(f){ m.pagadaM=+f.saldo||0; m.pagadaMon=f.moneda==='USD'?'USD':'COP'; } }
+  else if(CXPMIO[k]){ delete CXPMIO[k].pagadaF; delete CXPMIO[k].pagadaM; delete CXPMIO[k].pagadaMon; } }
+const _cxpPagadaAntes2143=cxpPagada;
+cxpPagada=function(acre,id,on){ const k=acre+':'+id, ya=!!(CXPMIO[k]&&CXPMIO[k].pagada);
+  if(on&&!ya) _z2143Marca(k,true); else if(!on) _z2143Marca(k,false);
+  return _cxpPagadaAntes2143.apply(this,arguments); };
+/* Excel de trabajo: "Pagada: sí / no" escribe la marca directo; aquí se le pone o quita la fecha */
+const _z214AplicarAntes2143=_z214Aplicar;
+_z214Aplicar=function(X){ const antes={}; ((X&&X.fx)||[]).forEach(o=>{ const k=o.acre+':'+o.id; antes[k]=!!(CXPMIO[k]&&CXPMIO[k].pagada); });
+  const r=_z214AplicarAntes2143.apply(this,arguments); let hay=false;
+  Object.keys(antes).forEach(k=>{ const ahora=!!(CXPMIO[k]&&CXPMIO[k].pagada); if(ahora===antes[k]) return; _z2143Marca(k,ahora); hay=true; });
+  if(hay){ guardar4(); try{ _p14Repintar(); }catch(e){} }
+  return r; };
+/* lo pagado esta semana, por proveedor: [{acre,id,d,usd,mon,m}] */
+function _z2143Pagadas(L0){ const fin=addD(L0,6), out=[];
+  Object.keys(CXPMIO||{}).forEach(k=>{ const o=CXPMIO[k]||{}; if(!o.pagada||!o.pagadaF) return;
+    const i=k.indexOf(':'), acre=k.slice(0,i), id=k.slice(i+1); if(!(acre in _Z2143ACRE)) return;
+    const d=_p14D(o.pagadaF); if(!d||d<L0||d>fin) return;
+    let m=+o.pagadaM, mon=o.pagadaMon;
+    if(!(m>0)){ const f=((CXP[acre]&&CXP[acre].facturas)||[]).find(x=>''+x.id===id); if(!f) return; m=+f.saldo||0; mon=f.moneda==='USD'?'USD':'COP'; }
+    const usd=mon==='USD'?m:m/_z2132TrmDia(o.pagadaF); if(!(usd>0.005)) return;
+    out.push({acre,id,d,usd:_z213r2(usd),mon,m}); });
+  return out.sort((a,b)=>a.d-b.d||(a.id<b.id?-1:1)); }
+const _p14CalcAntes2143=p14Calc;
+p14Calc=function(){ const X=_p14CalcAntes2143.apply(this,arguments);
+  try{ if(X&&X.R&&X.W&&X.W.length){ const R=X.R, N=X.W.length, P=_z2143Pagadas(X.W[0]);
+      P.forEach(o=>{ const a=_Z2143ACRE[o.acre], row=R[a.fila]; if(!row) return;
+        row.v[0]+=o.usd; row.it[0].push({txt:'Ya salió · '+a.n+' · factura '+o.id+' pagada el '+_p14F(o.d)+(o.mon==='COP'?' · COP '+_z213Cop(o.m):''),usd:o.usd});
+        if(X.ya){ X.ya.sale+=o.usd; (X.ya.itS=X.ya.itS||[]).push({n:a.n,usd:o.usd,d:o.d}); } });
+      if(P.length){ let s=0; X.ini=[]; X.neto=[]; X.cierre=[];
+        for(let i=0;i<N;i++){ X.ini.push(s); const n=R.ext.v[i]+R.sole.v[i]-R.china.v[i]-R.mag.v[i]-R.tiba.v[i]-R.otros.v[i]-R.fij.v[i]-R.imp.v[i]; X.neto.push(n); s+=n; X.cierre.push(s); } } } }
+  catch(e){ console.warn('v2.14.3 ya salió',e); }
+  return X; };
+/* Excel de trabajo: lo que la Caja trae en la semana 1 y en las hojas ya no falta (registrado del lunes a hoy) */
+const _z214DatosAntes2143=_z214Datos;
+_z214Datos=function(){ const D=_z214DatosAntes2143.apply(this,arguments);
+  try{ const G=_z26Grilla(), ya={c:0,p:0}; D.ya={};
+    D.bloques.forEach(B=>{ const g=G.filas.find(x=>x.c&&x.c.id===B.c.id); if(!g) return; const dir=B.c.dir;
+      let ex=0; if(B.c.enCaja){ const S=_z214Sem(B.F,dir,D); ex=S.w[0]+(dir==='p'?S.atr:0); }
+      const d=(+g.w[0]||0)-ex; if(Math.abs(d)>0.5){ D.ya[B.c.id]=_z213r2(d); ya[dir]+=d; } });
+    const w0=v=>[_z213r2(v)].concat(new Array(11).fill(0));
+    if(Math.abs(ya.c)>0.5) D.extra.c.push({n:'Ya entró esta semana',sub:'abonos registrados del lunes a hoy',w:w0(ya.c)});
+    if(Math.abs(ya.p)>0.5) D.extra.p.push({n:'Ya salió esta semana',sub:'pagos y facturas pagadas del lunes a hoy',w:w0(ya.p)}); }
+  catch(e){ console.warn('v2.14.3 Excel ya',e); }
+  return D; };
+/* ===================================================================
+   v2.14.4 · Plan de pagos de Magnum y TIBA claro: semana por semana, con lo pagado esta semana
+   Esteban (19-nov-2026): "no me aparece lo que pago la otra semana, se me perdió lo que pagué esta semana,
+   no es claro el plan de pagos de TIBA" y "súmame cuánto da esto" (las facturas de la semana).
+   - Cuentas › Debo (Proveedores): cuadro "Plan de pagos por semana" arriba de las facturas: cada semana con sus
+     facturas y el total en COP, en US$ y ≈ US$; primero "Esta semana · ya pagado" (lo marcado pagado con fecha de
+     esta semana, aunque la factura ya no venga en el estado de cuenta), luego lo que falta por semana, lo que está
+     fuera de la Caja y el total que le debes.
+   - Planes (factura por factura): cada semana dice su total en pesos y en dólares; lo pagado esta semana sale en
+     su propio grupo con la fecha del pago, también si la factura ya no viene en el estado de cuenta.
+   - "Desmarcar" en Planes se deshace con la marca exacta que había (fecha y monto del pago incluidos).
+   Estado: no agrega llaves. No cambia ningún dato.
+   =================================================================== */
+function _z2144L0(){ return _p14Iso(_p14Lun(TODAY)); }
+function _z2144Usd(m){ return m.pagadaMon==='USD'?+m.pagadaM:+m.pagadaM/_z2132TrmDia(m.pagadaF); }
+/* una marca sin nada que guardar no se queda vacía */
+const _z2143MarcaAntes2144=_z2143Marca;
+_z2143Marca=function(k,on){ const r=_z2143MarcaAntes2144.apply(this,arguments);
+  if(!on&&CXPMIO[k]&&!Object.keys(CXPMIO[k]).length) delete CXPMIO[k]; return r; };
+/* factura por factura: la pagada lleva la fecha del pago; la pagada esta semana que ya no viene en el estado de cuenta, también */
+const _z2131FxAntes2144=_z2131Fx;
+_z2131Fx=function(c){ const X=_z2131FxAntes2144.apply(this,arguments), acre=c&&c.prov; if(!(acre in _Z2143ACRE)) return X;
+  X.forEach(x=>{ const m=CXPMIO[acre+':'+x.id]||{}; if(x.pag&&m.pagadaF){ x.iso=m.pagadaF; x.pagF=m.pagadaF; if(+m.pagadaM>0) x.usd=_z213r2(_z2144Usd(m)); } });
+  const L0=_z2144L0(), ids=new Set(((CXP[acre]&&CXP[acre].facturas)||[]).map(f=>''+f.id));
+  Object.keys(CXPMIO||{}).forEach(k=>{ if(k.indexOf(acre+':')!==0) return; const id=k.slice(acre.length+1), m=CXPMIO[k]||{};
+    if(ids.has(id)||!m.pagada||!m.pagadaF||m.pagadaF<L0||!(+m.pagadaM>0)) return; const usd=m.pagadaMon==='USD';
+    X.push({f:{id,saldo:+m.pagadaM,moneda:usd?'USD':'COP',vence:''},id,pag:true,fuera:false,plan:'',iso:m.pagadaF,pagF:m.pagadaF,usd:_z213r2(_z2144Usd(m)),cop:usd?null:+m.pagadaM,partes:false,vence:'',ido:true}); });
+  return X.sort((a,b)=>a.iso<b.iso?-1:(a.iso>b.iso?1:(a.id<b.id?-1:1))); };
+/* pesos y dólares de una lista de filas */
+function _z2144Mon(L){ const p=L.reduce((a,x)=>a+(x.cop!=null?+x.cop:0),0), u=L.reduce((a,x)=>a+(x.cop==null?+x.usd:0),0);
+  return [p>0.5?'COP '+_z213Cop(p):'',u>0.005?'US$ '+_z213Usd(u):''].filter(Boolean).join(' + ')||'—'; }
+_z2131FxHTML=function(c,r){ const X=_z2131Fx(c), L0=_z2144L0(), P=X.filter(x=>!x.pag), Ps=X.filter(x=>x.pag&&x.pagF&&x.pagF>=L0), Pa=X.filter(x=>x.pag&&!(x.pagF&&x.pagF>=L0));
+  const S=L=>L.reduce((a,x)=>a+x.usd,0), tot=S(P), sem=S(Ps);
+  let h='<div class="z13-dh"><div class="rw"><h3>'+esc4(c.n)+'</h3>'+_z26tag('info','Le pago')+(c.enCaja?_z26tag('idle','Automático · '+(c.baseT||'')):_z26tag('idle','Fuera de la Caja'))+'<span class="z-sp"></span>'
+    +'<button type="button" class="z-btn sm" data-h="propio">Hacer plan propio</button><button type="button" class="z-btn sm" data-h="dr">Historial y más</button></div>'
+    +'<div class="z13-kp"><span>Por pagar <b>'+_z26m(tot)+'</b> ('+_z2144Mon(P)+')</span><span>'+P.length+' factura'+(P.length===1?'':'s')+'</span>'
+    +(Ps.length?'<span>Pagado esta semana <b>'+_z26m(sem)+'</b> ('+_z2144Mon(Ps)+')</span>':'')+'</div>'
+    +'<p class="z13-auto">Sale de su estado de cuenta y de la regla. Aquí marcas las pagadas y cambias la fecha de pago: es lo mismo que en Proveedores. Lo pagado esta semana sale en la Caja como "Ya salió".</p></div>';
+  const fila=x=>{ const id=esc4(x.id), w=_v3Wk(x.iso), est=x.pag?['ok',x.pagF?'Pagada el '+_z213Fd(x.pagF):'Pagada']:(w===0?['info','Esta semana']:['idle','Programada']);
+    const nota=x.ido?'ya no viene en el estado de cuenta (pagada)':'vence '+esc4(_z213Fd(x.vence))+(x.plan&&!x.pag?' · fecha a mano':'')+(x.partes?' · en partes (ver Proveedores)':'');
+    return '<tr class="'+(x.pag?'done':'')+'" data-id="'+id+'"><td class="ck"></td>'
+      +'<td>'+(x.pag||x.partes?esc4(_z213Fd(x.iso)):'<input class="z-in" type="date" data-h="fxf" data-id="'+id+'" value="'+esc4(x.iso)+'" aria-label="Fecha de pago de la factura '+id+'">')+'</td>'
+      +'<td class="z13-c">Factura '+id+'<span class="z13-nota">'+nota+'</span></td>'
+      +'<td class="n">'+(x.cop!=null?'COP '+_z213Cop(x.cop):'')+'</td><td class="n"><b>'+_z26m(x.usd)+'</b></td>'
+      +'<td class="z13-e">'+_z26tag(est[0],est[1])+'</td>'
+      +'<td class="n"><span class="z-acc">'+(x.pag?'<button type="button" class="z-btn sm q" data-h="fxp" data-on="0" data-id="'+id+'">Desmarcar</button>'
+        :'<button type="button" class="z-btn sm" data-h="fxp" data-on="1" data-id="'+id+'">Pagada</button>')+'</span></td></tr>'; };
+  const grupo=(t,L)=>'<tr class="wk"><td></td><td colspan="2">'+t+'</td><td class="n">'+_z2144Mon(L)+'</td><td class="n">'+_z26m(S(L))+'</td><td colspan="2"></td></tr>';
+  let b='';
+  if(Ps.length) b+=grupo('Esta semana · ya pagado (sale en la Caja como "Ya salió")',Ps)+Ps.map(fila).join('');
+  const wk=x=>{ const d=_p14D(x.iso); return d?_p14Iso(_p14Lun(d)):''; }, sems=[...new Set(P.map(wk))];
+  sems.forEach(w=>{ const L=P.filter(x=>wk(x)===w), i=w?_v3Wk(w):null;
+    b+=grupo(w?'Semana del '+_z213Fd(w)+(i===0?' · esta semana, por pagar':''):'Sin fecha',L)+L.map(fila).join(''); });
+  if(Pa.length) b+=grupo('Marcadas pagadas antes',Pa)+Pa.map(fila).join('');
+  if(!X.length) b='<tr><td colspan="7" class="z13-vacio">Sin facturas. Carga su estado de cuenta.</td></tr>';
+  return h+'<div class="z-wrap"><table class="z-t z13-t"><thead><tr><th class="ck"></th><th>Fecha de pago</th><th>Factura</th><th class="n">Monto</th><th class="n">US$</th><th>Estado</th><th></th></tr></thead><tbody>'+b+'</tbody></table></div>'
+    +'<div class="z13-f"><span>Por pagar <b>'+_z26m(tot)+'</b> ('+_z2144Mon(P)+')</span><span class="z-sp"></span><span>Se guarda solo · todo tiene Deshacer</span></div>'; };
+/* Deshacer de "Pagada"/"Desmarcar" en Planes: vuelve la marca exacta (con la fecha y el monto del pago) */
+_z2131FxPag=function(c,id,on){ const acre=c.prov, k=acre+':'+id, antes=CXPMIO[k]?JSON.parse(JSON.stringify(CXPMIO[k])):null; cxpPagada(acre,id,on);
+  return _z27HechoFn((on?'Factura '+id+' pagada':'Factura '+id+' vuelve a por pagar')+' · igual en Proveedores y la Caja',
+    ()=>{ if(antes) CXPMIO[k]=antes; else delete CXPMIO[k]; guardar4(); try{ _p14Repintar(); }catch(e){} }); };
+
+/* ---- Cuentas › Debo: plan de pagos por semana ---- */
+function _z2144Plan(acre){ const C=CXP[acre]; if(!C||!(acre in _Z2143ACRE)) return null;
+  const L0=_p14Lun(TODAY), L0i=_p14Iso(L0), filas=[], nuevo=()=>({ids:[],cop:0,usd:0,eq:0});
+  const pg=_z2143Pagadas(L0).filter(o=>o.acre===acre);
+  if(pg.length){ const g=nuevo(); pg.forEach(o=>{ g.ids.push(o.id+' ('+_p14F(o.d)+')'); if(o.mon==='USD') g.usd+=o.m; else g.cop+=o.m; g.eq+=o.usd; }); filas.push(Object.assign(g,{t:'Esta semana · ya pagado',k:'pag'})); }
+  const sem={}, fuera=nuevo();
+  cxpActivas(acre).forEach(f=>{ const m=CXPMIO[_mioK(acre,f)]||{}; let g;
+    if(m.fuera) g=fuera; else { const d=cxpFecha(acre,f,'pago'); let w=d?_p14Iso(_p14Lun(d)):''; if(w&&w<L0i) w=L0i; g=sem[w]=sem[w]||nuevo(); }
+    g.ids.push(''+f.id); if(f.moneda==='USD') g.usd+=+f.saldo||0; else g.cop+=+f.saldo||0; g.eq+=_cxpUSD(f); });
+  Object.keys(sem).sort().forEach(w=>filas.push(Object.assign(sem[w],{t:w?'Semana del '+_p14F(_p14D(w))+(w===L0i?' · esta semana, por pagar':''):'Sin fecha',k:'sem',w})));
+  if(fuera.ids.length) filas.push(Object.assign(fuera,{t:'Fuera de la Caja (la sigues debiendo)',k:'fuera'}));
+  const tot=nuevo(); filas.filter(x=>x.k!=='pag').forEach(x=>{ tot.cop+=x.cop; tot.usd+=x.usd; tot.eq+=x.eq; tot.ids=tot.ids.concat(x.ids); });
+  return {filas,tot}; }
+function _z2144PlanHTML(acre){ const P=_z2144Plan(acre); if(!P||!P.filas.length) return '';
+  const cop=v=>v>0.5?'COP '+_ec2(v):'', usd=v=>v>0.005?'US$ '+_ec2(v):'';
+  const tr=(x,cls)=>'<tr'+(cls?' class="'+cls+'"':'')+'><td><b>'+esc4(x.t)+'</b></td><td class="mut">'+x.ids.length+' · '+esc4(x.ids.join(', '))+'</td><td class="r">'+cop(x.cop)+'</td><td class="r">'+usd(x.usd)+'</td><td class="r"><b>US$ '+fmtUSDs(x.eq)+'</b></td></tr>';
+  return '<div class="p14-card np z2144-plan"><div class="p14-ph" style="padding:0 16px"><div><h4>Plan de pagos por semana</h4><small class="mut">lo pagado esta semana y lo que falta, semana por semana · las de pesos ≈ US$ a la TRM de la Caja; lo pagado, a la del día del pago</small></div></div>'
+    +'<div class="ec8-wrap" style="border:0"><table class="ec8"><thead><tr><th>Semana</th><th>Facturas</th><th class="r">COP</th><th class="r">US$</th><th class="r">≈ US$</th></tr></thead><tbody>'
+    +P.filas.map(x=>tr(x,x.k==='pag'?'z2144-pag':'')).join('')
+    +tr(Object.assign({},P.tot,{t:'Le debes (todo lo que falta)'}),'z2144-tot')+'</tbody></table></div></div>'; }
+const _p14PanelCxpAntes2144=_p14PanelCxp;
+_p14PanelCxp=function(acre){ let h=_p14PanelCxpAntes2144.apply(this,arguments);
+  try{ const pl=_z2144PlanHTML(acre), k=h.indexOf('<div class="p14-card"><h4>Cómo le pagas</h4>');
+    if(pl&&k>=0) h=h.slice(0,k)+pl+h.slice(k);
+    h=h.replace('Marcadas como pagadas (no salen en la Caja): ','Marcadas pagadas (lo de esta semana sale en la Caja como "Ya salió"): '); }
+  catch(e){ console.warn('v2.14.4 plan de pagos',e); }
+  return h; };
+/* ===================================================================
+   v2.14.5 · Actualización preparada: el paso "cuotas" también quita cuotas
+   Esteban (19-nov-2026) mandó la proyección nueva de los shelters de Enexa (20-nov, 15-dic y 15-ene). Las 4 cuotas
+   que puso la actualización del 19-nov (27-nov, 27-dic, 27-ene y 27-feb) se cambian por las nuevas.
+   - {tipo:'cuotas', cp, quitar:[{dest, cop | m}], lineas:[…]}: antes de agregar, quita del acuerdo vigente cada cuota
+     con ese concepto y ese monto (en cualquier fecha), con su nota "quitada" en el historial.
+     Una cuota que ya tiene cobros o pagos no se quita: el nombre del paso lo dice. Si ya no está, no pasa nada.
+   Estado: no agrega llaves.
+   =================================================================== */
+function _z2145Quitar(paso){ const c=_v3Cp(paso.cp); if(!c||c.act==='base') return {n:0,no:[]};
+  let n=0; const no=[];
+  (paso.quitar||[]).forEach(Q=>{ const V=_z27Vista(c);
+    const x=V.L.find(y=>(y.l.c||'')===Q.dest&&(Q.cop!=null?Math.round(+y.l.cop||0)===Math.round(+Q.cop):Math.abs((+y.l.m||0)-(+Q.m||0))<0.005));
+    if(!x) return;
+    if(x.e.pend<x.l.m-0.5){ no.push(Q.dest); return; }
+    _v3LinDel(c,c.act,x.l.id); n++; });
+  return {n,no}; }
+const _ztpCuotasAntes2145=_ztpCuotas;
+_ztpCuotas=function(paso){ const q=(paso&&Array.isArray(paso.quitar)&&paso.quitar.length)?_z2145Quitar(paso):{n:0,no:[]};
+  if(q.no.length) _z2141Nota(paso,'no se quitó porque ya tiene cobros: '+q.no.join(', '));
+  const r=_ztpCuotasAntes2145.apply(this,arguments); return !!r||q.n>0; };
+/* ===================================================================
+   v2.15 · Moneda por contraparte y Caja por moneda
+   Esteban (20 y 23-nov-2026): "que yo pueda marcar si ese sujeto de mi herramienta (cliente o proveedor) se le marca con
+   dólares o pesos. No quiero que seas tú el que marque eso". Decidió 1a 2a 3a:
+   1a · Todas arrancan sin marcar y funcionan como hoy (en dólares) hasta que él las marque.
+   2a · Lo que venga en la otra moneda se cuenta en la moneda de su contraparte, a la TRM oficial de hoy
+        (p. ej. una factura de TIBA en US$ sale del bolsillo de pesos).
+   3a · La diferencia en cambio va en su propia línea.
+   - Ajustes › Monedas: COP / US$ por contraparte (CONFIG.monedas = {cpId|'fijos': 'COP'|'USD'}), con Deshacer.
+   - Caja › "Por moneda": la misma tabla de 12 semanas partida en Pesos (COP, millones), Dólares (US$) y Sin moneda
+     (US$, como hoy); cada bloque con entra, sale, neto y acumulado; total ≈ US$ a la TRM de hoy (referencia) y
+     "Cambio sugerido" (cuánto pasar de un bolsillo al otro para que ninguno quede en rojo).
+     Las cifras salen de las filas de Planes › 12 semanas; lo ya cobrado o pagado esta semana en pesos va con sus pesos reales.
+   - Factura en US$ de un proveedor en pesos marcada pagada: "COP pagados" (CXPMIO[k].pagadaCop) da lo que salió en pesos y la
+     diferencia en cambio contra la TRM oficial del día del pago (Caja y Cuentas › Debo).
+   - Planes: la contraparte muestra su moneda; la cuota nueva arranca en esa moneda.
+   Estado: no agrega llaves (CONFIG.monedas y campos dentro de CXPMIO).
+   =================================================================== */
+var Z215={abre:{}};
+function _z215Mapa(){ if(!CONFIG.monedas||typeof CONFIG.monedas!=='object'||Array.isArray(CONFIG.monedas)) CONFIG.monedas={}; return CONFIG.monedas; }
+function _z215Mon(key){ const m=(CONFIG&&CONFIG.monedas)||{}, v=m[key]; return v==='COP'||v==='USD'?v:''; }
+function _z215Hay(){ const m=(CONFIG&&CONFIG.monedas)||{}; return Object.keys(m).some(k=>m[k]==='COP'||m[k]==='USD'); }
+const _z215Cop=v=>{ const a=Math.round(+v||0); return a.toLocaleString('en-US'); };
+const _z215M=v=>{ const a=(+v||0)/1e6; return Math.abs(a)<0.05?'—':a.toLocaleString('en-US',{minimumFractionDigits:1,maximumFractionDigits:1}); };
+const _z215U=v=>Math.abs(+v||0)<0.5?'—':Math.round(+v).toLocaleString('en-US');
+
+/* ---- quién es quién: las contrapartes que se marcan ---- */
+function _z215Lista(){ const C=_v3Cps(), out=[];
+  const que=c=>c.dir==='c'?'Cuotas de su acuerdo y su estado de cuenta':(_V3PROV[c.prov]?'Giros a China':(c.prov==='magnum'||c.prov==='tiba'?'Facturas de su estado de cuenta':'Cuotas y cargos'));
+  C.filter(c=>c.dir==='p').forEach(c=>out.push({key:c.id,n:c.n,lado:'Le pago',que:que(c)}));
+  /* los proveedores de siempre salen aunque hoy no tengan nada cargado */
+  [['pago:eagle',_V3PROV.eagle||'Eaglerise','eagle'],['pago:nexus',_V3PROV.nexus||'Nexus','nexus'],['pago:magnum','Magnum','magnum'],['pago:tiba','TIBA','tiba'],['pago:otros','Finkargo y otros cargos','otros']]
+    .forEach(([k,n,prov],i)=>{ if(out.some(o=>o.key===k)) return; out.splice(Math.min(i,out.length),0,{key:k,n,lado:'Le pago',que:que({dir:'p',prov})}); });
+  out.push({key:'fijos',n:'Fijos e impuestos',lado:'Le pago',que:'Nómina, arriendo, servicios, DIAN, ICA y 4×1000'});
+  C.filter(c=>c.dir==='c').forEach(c=>out.push({key:c.id,n:c.n,lado:'Me paga',que:que(c)}));
+  return out; }
+function _z215Nom(key){ const x=_z215Lista().find(o=>o.key===key); return x?x.n:key.replace(/^(cobro|pago|n):/,''); }
+function z215MonSet(key,m){ const M=_z215Mapa(), antes=M[key]||''; if(antes===m) delete M[key]; else M[key]=m;
+  const ahora=M[key]||'', n=_z215Nom(key), t=ahora==='COP'?'en pesos':(ahora==='USD'?'en dólares':'sin moneda (como hoy)');
+  _z27HechoFn(n+' queda '+t,()=>{ const N=_z215Mapa(); if(antes) N[key]=antes; else delete N[key]; guardar4(); try{ renderConfig(); }catch(e){} _p14Repintar(); });
+  try{ renderConfig(); }catch(e){} _p14Repintar(); }
+function _z215Chip(m){ return m==='COP'?'<span class="z-tag z215-cop">COP</span>':(m==='USD'?'<span class="z-tag z215-usd">US$</span>':'<span class="z-tag warn">sin moneda</span>'); }
+function _z215MonHTML(){ const L=_z215Lista(), n=L.filter(x=>_z215Mon(x.key)).length;
+  const seg=x=>{ const m=_z215Mon(x.key); return '<span class="z215-seg" role="group" aria-label="Moneda de '+esc4(x.n)+'">'
+    +['COP','USD'].map(v=>'<button type="button" class="'+(m===v?'on '+(v==='COP'?'cop':'usd'):'')+'" aria-pressed="'+(m===v)+'" onclick="z215MonSet(\''+_maQ(x.key)+'\',\''+v+'\')">'+(v==='USD'?'US$':'COP')+'</button>').join('')+'</span>'; };
+  return '<p class="z215-p">La moneda en que va cada cliente y proveedor. Sus cuotas, facturas y pagos se cuentan en esa moneda en la Caja (Caja › Por moneda); lo que venga en la otra se pasa a la TRM oficial de hoy. Sin marcar sigue como hoy, en dólares. Para quitar la marca, vuelve a pulsar la misma.</p>'
+    +'<div class="z-wrap"><table class="z-t z215-t" id="z215Mon"><thead><tr><th>Contraparte</th><th>Lado</th><th>Moneda</th><th>Qué va en esa moneda</th></tr></thead><tbody>'
+    +L.map(x=>'<tr data-k="'+esc4(x.key)+'"><td><b>'+esc4(x.n)+'</b></td><td>'+esc4(x.lado)+'</td><td>'+seg(x)+' '+(_z215Mon(x.key)?'':_z26tag('warn','sin marcar · como hoy'))+'</td><td class="z-mut">'+esc4(x.que)+'</td></tr>').join('')
+    +'</tbody></table></div><p class="z215-p z-mut">'+n+' de '+L.length+' marcadas.</p>'; }
+const _cfgAntes215=renderConfig;
+renderConfig=function(){ const r=_cfgAntes215.apply(this,arguments);
+  try{ const v=document.getElementById('v-config'); if(v){ let s=document.getElementById('cfgV2Mon');
+      if(!s){ s=document.createElement('section'); s.id='cfgV2Mon'; s.className='v2-cfgb'; }
+      const reg=document.getElementById('cfgV2Reglas'); if(reg&&s.nextSibling!==reg) v.insertBefore(s,reg); else if(!s.parentNode) v.appendChild(s);
+      s.innerHTML='<h3>Monedas</h3>'+_z215MonHTML(); } }catch(e){ console.warn('v2.15 monedas',e); }
+  return r; };
+
+/* ---- la TRM oficial del día del pago queda guardada al marcar "Pagada" (la herramienta no guarda la de días pasados) ---- */
+function _z215TrmPago(m){ return +m.pagadaTrm>1000?+m.pagadaTrm:_z2132TrmDia(m.pagadaF); }
+const _z2143MarcaAntes215=_z2143Marca;
+_z2143Marca=function(k,on){ const ya=!!(CXPMIO[k]&&CXPMIO[k].pagadaF), r=_z2143MarcaAntes215.apply(this,arguments);
+  try{ const m=CXPMIO[k]; if(on&&m&&m.pagadaF&&!ya&&!(+m.pagadaTrm>1000)) m.pagadaTrm=_z2132TrmDia(m.pagadaF);
+    if(!on&&m){ delete m.pagadaTrm; delete m.pagadaCop; if(!Object.keys(m).length) delete CXPMIO[k]; } }catch(e){ console.warn('v2.15',e); }
+  return r; };
+const _z2143PagadasAntes215=_z2143Pagadas;
+_z2143Pagadas=function(L0){ const P=_z2143PagadasAntes215.apply(this,arguments);
+  P.forEach(o=>{ const m=CXPMIO[o.acre+':'+o.id]||{}; if(o.mon==='COP'&&+m.pagadaTrm>1000) o.usd=_z213r2(o.m/(+m.pagadaTrm)); }); return P; };
+_z2144Usd=function(m){ return m.pagadaMon==='USD'?+m.pagadaM:+m.pagadaM/_z215TrmPago(m); };
+/* ---- COP pagados de una factura en US$ de un proveedor en pesos ---- */
+function _z215DifFx(acre,id){ const m=CXPMIO[acre+':'+id]||{}; if(!m.pagada||m.pagadaMon!=='USD'||!(+m.pagadaCop>0)||!(+m.pagadaM>0)||!m.pagadaF) return null;
+  const t=_z215TrmPago(m); return {cop:+m.pagadaCop,usd:+m.pagadaM,trm:t,tasa:+m.pagadaCop/(+m.pagadaM),dif:+m.pagadaCop-(+m.pagadaM)*t,f:m.pagadaF}; }
+function z215PagCop(acre,id,val){ const k=acre+':'+id, m=CXPMIO[k]; if(!m||!m.pagada) return; const antes=m.pagadaCop;
+  const v=Math.round(+(''+val).replace(/[^\d.]/g,'')||0); if(v>0) m.pagadaCop=v; else delete m.pagadaCop;
+  _z27HechoFn('Factura '+id+': '+(v>0?'pagada con COP '+_z215Cop(v):'sin COP pagados'),()=>{ const x=CXPMIO[k]; if(!x) return; if(antes!=null) x.pagadaCop=antes; else delete x.pagadaCop; guardar4(); _p14Repintar(); }); _p14Repintar(); }
+document.addEventListener('change',e=>{ const t=e.target; if(!t||!t.dataset||t.dataset.h!=='fxcop') return; try{ z215PagCop(t.dataset.acre,t.dataset.id,t.value); }catch(err){ console.warn('v2.15',err); } });
+/* en Planes, la fila pagada de una factura en US$ de un proveedor en pesos pide los COP pagados */
+const _z2131FxHTMLAntes215=_z2131FxHTML;
+_z2131FxHTML=function(c,r){ let h=_z2131FxHTMLAntes215.apply(this,arguments); const acre=c&&c.prov;
+  try{ if(_z215Mon('pago:'+acre)==='COP'){ const L0=_p14Iso(_p14Lun(TODAY));
+      _z2131Fx(c).filter(x=>x.pag&&x.cop==null&&x.pagF&&x.pagF>=L0).forEach(x=>{ const m=CXPMIO[acre+':'+x.id]||{}, d=_z215DifFx(acre,x.id), id=esc4(x.id);
+        const inp='<span class="z215-pc">COP pagados <input class="z-in n" type="text" inputmode="decimal" data-h="fxcop" data-acre="'+esc4(acre)+'" data-id="'+id+'" value="'+(+m.pagadaCop>0?_z215Cop(m.pagadaCop):'')+'" placeholder="opcional" aria-label="Pesos pagados por la factura '+id+'">'
+          +(d?' <span class="z-mut">tasa '+fmtUSDs(d.tasa)+' · oficial '+fmtUSDs(d.trm)+' · dif. COP '+_z215Cop(d.dif)+'</span>':'')+'</span>';
+        const k=h.indexOf('data-id="'+id+'"'); if(k<0) return; const j=h.indexOf('</span></td>',h.indexOf('class="z13-nota"',k)); if(j<0) return;
+        h=h.slice(0,j)+inp+h.slice(j); }); } }catch(e){ console.warn('v2.15 fx',e); }
+  return h; };
+/* Cuentas › Debo: la diferencia en cambio de lo pagado esta semana */
+const _z2144PlanHTMLAntes215=_z2144PlanHTML;
+_z2144PlanHTML=function(acre){ let h=_z2144PlanHTMLAntes215.apply(this,arguments);
+  try{ const L0=_p14Lun(TODAY), D=_z2143Pagadas(L0).filter(o=>o.acre===acre).map(o=>_z215DifFx(acre,o.id)).filter(Boolean);
+    if(D.length){ const dif=D.reduce((a,x)=>a+x.dif,0), cop=D.reduce((a,x)=>a+x.cop,0), usd=D.reduce((a,x)=>a+x.usd,0);
+      const tr='<tr class="z215-fx"><td><b>Diferencia en cambio</b></td><td class="mut">pagaste US$ '+_ec2(usd)+' con COP '+_z215Cop(cop)+' (tasa '+fmtUSDs(cop/usd)+'; TRM oficial '+D.map(x=>fmtUSDs(x.trm)).filter((v,i,a)=>a.indexOf(v)===i).join(', ')+')</td><td class="r">COP '+_ec2(dif)+'</td><td class="r"></td><td class="r"></td></tr>';
+      const k=h.indexOf('<tr class="z2144-tot">'); if(k>=0) h=h.slice(0,k)+tr+h.slice(k); } }catch(e){ console.warn('v2.15 debo',e); }
+  return h; };
+
+/* ---- Planes: la moneda de la contraparte en su cabecera, y la cuota nueva arranca en ella ---- */
+const _z213DetHTMLAntes215=_z213DetHTML;
+_z213DetHTML=function(c,r){ let h=_z213DetHTMLAntes215.apply(this,arguments);
+  try{ if(c&&c.id){ const m=_z215Mon(c.id), k=h.indexOf('</h3>');
+      if(k>=0) h=h.slice(0,k+5)+'<button type="button" class="z-btn q sm z215-mc" title="Cambiar en Ajustes › Monedas" onclick="z215IrMonedas()">'+_z215Chip(m)+'</button>'+h.slice(k+5);
+      if(m==='COP'&&!(Z213.monAdd&&Z213.monAdd[c.id])) h=h.replace('<select class="z-in" data-a="mon" aria-label="Moneda de la cuota nueva"><option>USD</option><option>COP</option></select>',
+        '<select class="z-in" data-a="mon" aria-label="Moneda de la cuota nueva"><option>USD</option><option selected>COP</option></select>'); } }catch(e){ console.warn('v2.15 planes',e); }
+  return h; };
+function z215IrMonedas(){ navTo('config'); setTimeout(()=>{ const s=document.getElementById('cfgV2Mon'); if(s&&s.scrollIntoView) s.scrollIntoView({block:'start'}); },60); }
+
+/* ---- Caja por moneda ---- */
+function _z215Key(f){ if(f.c) return f.c.id; if(f.fijos) return 'fijos';
+  const k=Object.keys(_V3PROV).find(x=>_V3PROV[x]===f.n); if(k) return 'pago:'+k;
+  if(f.n==='magnum'||f.n==='tiba'||f.n==='otros') return 'pago:'+f.n;
+  if(/Finkargo/i.test(f.n||'')) return 'pago:otros'; if(f.dir==='c') return 'cobro:'+f.n; return 'n:'+f.n; }
+/* lo ya pagado o cobrado esta semana en pesos: sus pesos reales (la grilla lo trae en dólares a la TRM de ese día) */
+function _z215Reales(L0,T){ const cor={}, dif={}, add=(o,k,v)=>{ o[k]=(o[k]||0)+v; };
+  try{ _z2143Pagadas(L0).forEach(o=>{ const k='pago:'+o.acre; if(_z215Mon(k)!=='COP') return; const d=_z215DifFx(o.acre,o.id);
+      const nat=o.mon==='COP'?o.m:(d?d.cop:o.m*_z215TrmPago(CXPMIO[o.acre+':'+o.id]||{})); add(cor,k,nat-o.usd*T); if(d) add(dif,k,d.dif); }); }catch(e){ console.warn('v2.15',e); }
+  try{ const G=(PLANES&&PLANES.reg)||{}, M=Object.keys(G).length?_z291Lineas():{};
+    Object.keys(G).forEach(id=>(G[id]||[]).forEach(r=>{ const d=_p14D(r.f), m=+r.m||0; if(!d||d<L0||d>TODAY||!(m>0.005)) return;
+      const o=M[id]||{prov:'otros'}, k='pago:'+o.prov; if(_z215Mon(k)!=='COP') return; const t=+r.trm>1000?+r.trm:_z2132TrmDia(r.f); add(cor,k,m*t-m*T); })); }catch(e){ console.warn('v2.15',e); }
+  try{ (ECA||[]).forEach(a=>{ if(a.via) return; const d=_ecFecha(a.fecha), usd=+a.usd||0; if(!d||d<L0||d>TODAY||!(usd>0.005)) return;
+      const k='cobro:'+a.cliente; if(_z215Mon(k)!=='COP') return; const nat=+a.cop>0?+a.cop:usd*_z2132TrmDia(_p14Iso(d)); add(cor,k,nat-usd*T); }); }catch(e){ console.warn('v2.15',e); }
+  return {cor,dif}; }
+function _z215Bol(){ const G=_z26Grilla(), X=G.X, N=G.N, T=_p14Trm(), L0=X.W[0], R=_z215Reales(L0,T), Z=()=>new Array(N).fill(0);
+  const filas=G.filas.map(f=>{ const key=_z215Key(f), mon=_z215Mon(key), u=X.W.map((w,i)=>+f.w[i]||0);
+    const w=mon==='COP'?u.map((x,i)=>x*T+(i===0?(R.cor[key]||0):0)):u; return {key,n:f.n,dir:f.dir,mon,w,u,dif:mon==='COP'?(R.dif[key]||0):0}; })
+    .filter(f=>f.w.some(v=>Math.abs(v)>0.5));
+  const B={}; ['COP','USD',''].forEach(m=>{ const L=filas.filter(f=>f.mon===m), sum=d=>X.W.map((w,i)=>L.filter(f=>f.dir===d).reduce((a,f)=>a+f.w[i],0));
+    const e=sum('c'), s=sum('p'), n=e.map((v,i)=>v-s[i]); let a=0; const ac=n.map(v=>(a+=v));
+    B[m]={L,e,s,n,ac,dif:L.reduce((x,f)=>x+f.dif,0)}; });
+  const tot=X.W.map((w,i)=>B.COP.n[i]/T+B.USD.n[i]+B[''].n[i]); let a=0; const totAc=tot.map(v=>(a+=v));
+  /* cambio sugerido: lo mínimo que hay que pasar de un bolsillo al otro para que ninguno acumule en rojo (sin moneda cuenta con los dólares) */
+  const cam=Z(); let cv=0;
+  X.W.forEach((w,i)=>{ const pes=B.COP.ac[i]+cv*T, dol=B.USD.ac[i]+B[''].ac[i]-cv;
+    if(pes<-0.5&&dol>0.5){ const x=Math.min(-pes/T,dol); cam[i]=x; cv+=x; }
+    else if(dol<-0.5&&pes>0.5){ const y=Math.min(-dol,pes/T); cam[i]=-y; cv-=y; } });
+  return {X,N,T,B,tot,totAc,cam,G}; }
+function z215Det(key,i){ const d=P14.det; P14.det=(d&&d.bol&&d.key===key&&d.i===i)?null:{bol:1,key,i}; _p14Repintar(); }
+function _z215Items(key,i,X){ const R=X.R, g=f=>((R[f]&&R[f].it[i])||[]);
+  if(key==='pago:magnum') return g('mag'); if(key==='pago:tiba') return g('tiba'); if(key==='pago:otros') return g('otros').concat(g('china').filter(x=>/Finkargo/i.test(x.txt||'')));
+  if(key==='fijos') return g('fij').concat(g('imp'));
+  const k=key.replace(/^pago:/,''); if(_V3PROV[k]){ const n=_V3PROV[k].split(/[\s·]/)[0]; return g('china').filter(x=>(x.txt||'').indexOf(n)>=0); }
+  const n=key.replace(/^(cobro|n):/,''); return g('ext').concat(g('sole')).filter(x=>(x.txt||'').indexOf(n)>=0); }
+function _z215ItemCop(x,key,T){ const t=''+(x.txt||''), mf=t.match(/factura (\S+) pagada/);
+  if(mf&&(key==='pago:tiba'||key==='pago:magnum')){ const acre=key.slice(5), m=CXPMIO[acre+':'+mf[1]]||{};
+    if(m.pagadaMon==='COP'&&+m.pagadaM>0) return +m.pagadaM; const d=_z215DifFx(acre,mf[1]); if(d) return d.cop; if(+m.pagadaM>0) return +m.pagadaM*_z215TrmPago(m); }
+  const c=t.match(/COP ([\d,]+(?:\.\d+)?)/); if(c) return +c[1].replace(/,/g,'');
+  return (+x.usd||0)*T; }
+function _z215CajaHTML(){ const P=_z215Bol(), X=P.X, N=P.N, T=P.T, sel=Z26.sem, det=P14.det&&P14.det.bol?P14.det:null, S=a=>a.reduce((x,y)=>x+y,0);
+  const cel=(v,i,fmt,o)=>{ o=o||{}; const z=Math.abs(v)<(fmt===_z215M?50000:0.5), on=det&&o.key&&det.key===o.key&&det.i===i;
+    return '<td class="n'+(i===0?' hoy':'')+(sel===i?' sel':'')+(z?' z':(v<0?' neg':''))+(o.key&&!z?' clk':'')+(on?' on':'')+'"'+(o.key&&!z?' onclick="z215Det(\''+_maQ(o.key)+'\','+i+')"':'')+'>'+(o.txt?o.txt[i]:fmt(v))+'</td>'; };
+  const fila=(t,arr,fmt,o)=>{ o=o||{}; return '<tr class="'+(o.cls||'')+'"><td class="cp"'+(o.pad?' style="padding-left:'+o.pad+'px"':'')+'>'+t+'</td>'+arr.map((v,i)=>cel(v,i,fmt,o)).join('')+'<td class="n">'+(o.sinT?'':fmt(S(arr)))+'</td></tr>'; };
+  const grupo=(m,t,sub)=>'<tr class="z215-g"><td class="cp" colspan="'+(N+2)+'">'+_z215Chip(m)+' <b>'+t+'</b> <span class="z-mut">'+sub+'</span></td></tr>';
+  const bloque=(m,t,sub)=>{ const b=P.B[m], fmt=m==='COP'?_z215M:_z215U; if(!b.L.length) return '';
+    let h=grupo(m,t,sub); const ent=b.L.filter(f=>f.dir==='c'), sal=b.L.filter(f=>f.dir==='p');
+    h+=fila('Entra',b.e,fmt,{cls:'tot'})+ent.map(f=>fila(esc4(f.n),f.w,fmt,{cls:'kid',key:f.key})).join('');
+    h+=fila('Sale',b.s,fmt,{cls:'tot'})+sal.map(f=>fila(esc4(f.n),f.w,fmt,{cls:'kid',key:f.key})).join('');
+    if(m==='COP'&&Math.abs(b.dif)>0.5){ const d=Array(N).fill(0); d[0]=b.dif; h+=fila('de eso, diferencia en cambio',d,fmt,{cls:'kid z215-fxr',pad:32}); }
+    h+=fila('Neto'+(m==='COP'?' en pesos':(m==='USD'?' en dólares':'')),b.n,fmt,{cls:'tot'})+fila('Acumulado',b.ac,fmt,{cls:'kid',sinT:1});
+    return h; };
+  let rows=bloque('COP','Pesos','COP en millones')+bloque('USD','Dólares','US$')+bloque('','Sin moneda','US$, como hoy · márcalas en Ajustes › Monedas');
+  rows+='<tr class="z215-g"><td class="cp" colspan="'+(N+2)+'"><b>Total ≈ US$</b> <span class="z-mut">pesos a la TRM oficial de hoy ('+fmtUSDs(T)+'), solo de referencia</span></td></tr>';
+  rows+=fila('Neto',P.tot,_z215U,{cls:'tot'})+fila('Acumulado',P.totAc,_z215U,{cls:'kid',sinT:1});
+  if(P.cam.some(v=>Math.abs(v)>0.5)) rows+=fila('Cambio sugerido',P.cam,_z215U,{cls:'kid z215-cam',sinT:1,txt:P.cam.map(v=>Math.abs(v)<0.5?'—':(v>0?'US$→COP '+_z215U(v):'COP→US$ '+_z215U(-v)))});
+  const head='<thead><tr><th>Concepto</th>'+X.W.map((w,i)=>'<th class="n'+(i===0?' hoy':'')+(sel===i?' sel':'')+'"'+(i===0?' title="esta semana"':'')+'>'+_p14F(w)+'</th>').join('')+'<th class="n">'+N+' sem</th></tr></thead>';
+  const marc=_z215Lista().filter(x=>_z215Mon(x.key)).length;
+  const tabla='<section class="z-box"><div class="z-wrap"><table class="z-t" id="z215Caja">'+head+'<tbody>'+rows+'</tbody></table></div>'
+    +'<div class="z-bf">Por moneda: cada contraparte va en la moneda que le marcaste ('+marc+' marcadas, <button type="button" class="z-btn q sm" onclick="z215IrMonedas()">Ajustes › Monedas</button>). Lo que viene en la otra moneda se pasa a la TRM oficial de hoy; lo ya cobrado o pagado esta semana en pesos va con sus pesos reales. Clic en una cifra: su detalle.</div></section>';
+  let side='';
+  if(det){ const f=Object.values(P.B).reduce((a,b)=>a.concat(b.L),[]).find(x=>x.key===det.key);
+    if(f){ const cop=f.mon==='COP', it=_z215Items(det.key,det.i,X).map(x=>({txt:x.txt,v:cop?_z215ItemCop(x,det.key,T):+x.usd||0})).sort((a,b)=>b.v-a.v);
+      const fm=cop?(v=>'COP '+_z215Cop(v)):(v=>'US$ '+_ec2(v));
+      side='<aside class="z-side" id="z26Det" aria-label="Detalle de la cifra"><div class="z-sh"><div class="rw"><h3>'+esc4(f.n)+' · semana del '+_p14F(X.W[det.i])+'</h3><span class="z-sp"></span><button type="button" class="z-btn q sm" onclick="z215Det(\''+_maQ(det.key)+'\','+det.i+')">Cerrar</button></div>'
+        +'<span class="z-mut" style="font-size:13px">'+_z215Chip(f.mon)+' '+fm(f.w[det.i])+'</span></div>'
+        +'<div class="z-sb"><table class="z-t"><tbody>'+(it.length?it.map(x=>'<tr><td style="white-space:normal;position:static">'+esc4(x.txt)+'</td><td class="n"><b>'+fm(x.v)+'</b></td></tr>').join(''):'<tr><td class="z-mut">Sin partidas sueltas: es el total de su fila en Planes › 12 semanas.</td></tr>')+'</tbody></table></div>'
+        +'<div class="z-sf">'+(/^(cobro|pago):/.test(det.key)?'<button type="button" class="z-btn sm" onclick="Z213.cp=\''+_maQ(det.key)+'\';navTo(\'planes\')">Abrir en Planes</button>'
+          :'<button type="button" class="z-btn sm" onclick="P14.acre=\'fijos\';navTo(\'proveedores\')">Ver en Proveedores</button>')+'</div></aside>'; } }
+  return {tabla,side}; }
+const _p14CajaAntes215=_p14Caja;
+_p14Caja=function(){
+  if(!P14._monUser&&_z215Hay()&&P14.mon!=='bol') P14.mon='bol';
+  const bol=P14.mon==='bol', det=P14.det; let h;
+  if(bol){ P14.mon='usd'; if(det&&det.bol) P14.det=null; }
+  try{ h=_p14CajaAntes215.apply(this,arguments); } finally{ if(bol){ P14.mon='bol'; P14.det=det; } }
+  const btn='<button type="button" class="'+(bol?'on':'')+'" onclick="p14Vista(\'mon\',\'bol\')">Por moneda</button>';
+  h=h.replace('aria-label="Moneda">','aria-label="Moneda">'+btn);
+  if(!bol) return h;
+  h=h.replace('class="on" onclick="p14Vista(\'mon\',\'usd\')"','class="" onclick="p14Vista(\'mon\',\'usd\')"');
+  try{ const a='<section class="z-box"><div class="z-wrap"><table class="z-t" id="z26Caja">', k=h.indexOf(a); if(k<0) return h;
+    const j=h.indexOf('</section>',k)+10, Y=_z215CajaHTML();
+    h=h.slice(0,k)+Y.tabla+Y.side+h.slice(j);
+    if(Y.side) h=h.replace('<div class="z-caja">','<div class="z-caja det">'); }
+  catch(e){ console.warn('v2.15 caja',e); }
+  return h; };
+const _p14VistaAntes215=p14Vista;
+p14Vista=function(k,v){ if(k==='mon') P14._monUser=true; return _p14VistaAntes215.apply(this,arguments); };
+/* ===================================================================
+   v2.16 · Planes › Semana: ajustar fino lo que sale y entra en una semana
+   Esteban (20-nov-2026): "un espacio donde pueda ver las cosas de la otra semana, que se paga según las reglas que tengo
+   colocadas y los planes, y que pueda poner todo ahí para hacer los ajustes pequeños, igual que con los ingresos".
+   Decidió (23-nov) 4a: va dentro de Planes; 5a: lo que no se paga esa semana pasa a la siguiente, y puede escoger otra semana.
+   - Planes › Semana (Z213.vista='sem'): abre en la semana siguiente; ‹ › para moverse entre las 12 semanas.
+   - Arriba, por moneda (v2.15): lo que entra, sale y el neto de la semana en pesos, en dólares y sin moneda.
+   - Sale y Entra, línea por línea: cuotas de los planes y acuerdos, facturas de Magnum y TIBA (regla o fecha a mano),
+     fijos e impuestos, lo que vence según Andrés sin plan, lo automático (contratos, Finkargo) y lo ya pagado o cobrado.
+   - En cada línea que se puede cambiar: fecha, "Otra semana" (+7 días), "Mover a" una semana que escoja, monto parcial
+     (lo que falta pasa a la semana siguiente) y, en las facturas, "Pagada". Lo vencido de clientes que no cuenta se trae con "Traer".
+     Todo se guarda donde ya vive (cuota del acuerdo, fecha a mano o partes de la factura, fecha del fijo), con Deshacer.
+   - Si algo de la Caja no tiene línea, sale como "Otros de la Caja" para que la semana sume lo mismo que la Caja.
+   Estado: no agrega llaves (GASTOS[i].mover = {fecha original: fecha nueva}).
+   =================================================================== */
+var Z216={i:1};
+/* fijos movidos de semana: la fecha de esa vez, sin cambiar el fijo */
+const _gastoFechasAntes216=gastoFechas;
+gastoFechas=function(g,hasta){ const D=_gastoFechasAntes216.apply(this,arguments), mv=(g&&g.mover&&typeof g.mover==='object')?g.mover:null; if(!mv) return D;
+  return D.map(d=>{ const k=_p14Iso(d), n=mv[k]?_p14D(mv[k]):null; if(!n) return d; const x=new Date(n.getTime()); x._occ=k; return x; }).sort((a,b)=>a-b); };
+function _z216Snap(){ return JSON.stringify({PLANES,PLANCHINA,PROM,CXPMIO,GASTOS}); }
+function _z216Hecho(msg,snap){ _z27HechoFn(msg,()=>{ const o=JSON.parse(snap); PLANES=o.PLANES; PLANCHINA=o.PLANCHINA; PROM=o.PROM; CXPMIO=o.CXPMIO; GASTOS=o.GASTOS; try{ ZA.cache=null; }catch(e){} guardar4(); _p14Repintar(); renderPlanes(); });
+  try{ ZA.cache=null; }catch(e){} renderPlanes(); }
+const _z216Dia=iso=>{ const d=_p14D(iso); return d?_p14F(d):''; };
+const _z216Mas=(iso,n)=>{ const d=_p14D(iso)||TODAY; let x=addD(d,n); if(x<TODAY) x=TODAY; return _p14Iso(x); };
+/* ---- las líneas de la semana i ---- */
+function _z216Lineas(i){ const L0=_v3L0(), ini=addD(L0,7*i), fin=addD(ini,6), T=_p14Trm(), out=[], atr=[];
+  const wk=iso=>{ const w=_v3Wk(iso); return w==null?null:w; };
+  const push=(o)=>{ o.key=o.key||''; o.mon=o.mon||'USD'; out.push(o); };
+  _v3Cps().forEach(c=>{
+    if(c.act!=='base'){ const V=_z27Vista(c), pc=_z213EnPC(c,c.act);
+      V.L.forEach(x=>{ const l=x.l, pend=+x.e.pend||0; if(pend<=0.5||!l.f) return; const w=wk(l.f), cop=_z2132EsCop(l), cub=pend<(+l.m||0)-0.5;
+        const m=cop?(cub?Math.min(+l.cop,Math.round(pend*_z213Trm())):Math.round(+l.cop)):_z213r2(pend);
+        const o={dir:c.dir,key:c.id,c,n:c.n,con:(pc?'Giro a China':(_z213Con(l)||'Cuota'))+(c.dir==='p'&&w<0?' · atrasada, del '+_z216Dia(l.f):'')+(cub?' · lo que falta':''),or:c.dir==='c'?'Acuerdo':'Plan',f:l.f,mon:cop?'COP':'USD',m,ed:{tipo:'lin',cp:c.id,id:l.id,cop,parcial:!cub&&!pc,pc},est:x.e.t};
+        if(c.dir==='c'&&w<0){ atr.push(o); return; }
+        if((w<0?0:w)===i) push(o); }); return; }
+    if(c.tipo==='Regla'&&(c.prov==='magnum'||c.prov==='tiba')){
+      _z2131Fx(c).forEach(x=>{ if(x.pag||x.fuera) return; if(wk(x.iso)!==i) return;
+        push({dir:'p',key:c.id,c,n:c.n,con:'Factura '+x.id+(x.vence?' · vence '+_z216Dia(x.vence):''),or:x.plan?'A mano':(x.partes?'En partes':'Regla'),f:x.iso,mon:x.cop!=null?'COP':'USD',m:x.cop!=null?x.cop:+x.f.saldo,
+          ed:x.partes?null:{tipo:'fx',acre:c.prov,id:x.id,parcial:true}}); });
+      return; }
+    if(c.dir==='p'&&_V3PROV[c.prov]) return;   /* China sin plan: abajo, con lo de Andrés */
+    _v3Act(c).forEach(l=>{ if(!(l.m>0.005)||!l.f) return; const w=wk(l.f);
+      const o={dir:c.dir,key:c.id,c,n:c.n,con:l.c||'Automático',or:c.tipo==='Contrato'?'Contrato':'Automático',f:l.f,mon:'USD',m:_z213r2(l.m),ed:null};
+      if(c.dir==='c'&&w<0){ o.auto=true; atr.push(o); return; } if((w<0?0:w)===i) push(o); }); });
+  /* China: lo que vence según Andrés y el plan no cubre (lo mismo que cuenta la Caja; sin lo que está en standby) */
+  try{ const X=p14Calc('pago'), NP=X.natProv||{};
+    ['eagle','nexus','comp'].forEach(k=>{ const v=+((NP[k]||[])[i])||0; if(v<0.5) return; const c=_v3Cp('pago:'+k);
+      push({dir:'p',key:'pago:'+k,c,n:c?c.n:_V3PROV[k],con:'Vence según Andrés, sin plan',or:'Andrés',f:'',mon:'USD',m:_z213r2(v),ed:null,sinFecha:true}); }); }catch(e){ console.warn('v2.16',e); }
+  /* fijos e impuestos */
+  (GASTOS||[]).forEach(g=>{ const c=_gCOP(g); if(c==null) return;
+    gastoFechas(g,fin).forEach(d=>{ const dd=d<TODAY?TODAY:d; if(dd<ini||dd>fin) return; const occ=d._occ||_p14Iso(d);
+      push({dir:'p',key:'fijos',n:g.rubro,con:(g.grupo||'Fijo')+(d._occ?' · era el '+_z216Dia(d._occ):''),or:d._occ?'Movido':(_gSeccion(g)==='fijos'?'Fijo':'Impuesto'),f:_p14Iso(dd),mon:g.moneda==='USD'?'USD':'COP',m:g.moneda==='USD'?+g.monto:c,ed:{tipo:'gasto',gid:g.id,occ}}); }); });
+  return {out,atr,ini,fin,T}; }
+/* lo de la Caja que no tiene línea (4x1000, ya pagado o cobrado, cargos sueltos…) */
+function _z216Caja(i){ const X=p14Calc('pago'), R=X.R, it=[];
+  ['imp','ext','sole','china','mag','tiba','otros','fij'].forEach(k=>((R[k]&&R[k].it[i])||[]).forEach(x=>{ const t=''+(x.txt||''); if(/^4x1000|^Ya (salió|entró) · /.test(t)) it.push({k,txt:t,usd:+x.usd||0}); })); return it; }
+function _z216Datos(i){ const D=_z216Lineas(i), T=D.T, P=_z215Bol(), bol=k=>_z215Mon(k);
+  /* lo ya pagado o cobrado y el 4x1000 entran como líneas fijas */
+  const cps=_v3Cps();
+  _z216Caja(i).forEach(x=>{ const ent=/^Ya entró/.test(x.txt)||x.k==='ext'||x.k==='sole', sg=x.txt.split(' · '), cp=cps.find(c=>c.n===sg[1]&&c.dir===(ent?'c':'p'));
+    const key=x.k==='imp'?'fijos':(cp?cp.id:(x.k==='mag'?'pago:magnum':(x.k==='tiba'?'pago:tiba':(x.k==='otros'?'pago:otros':(ent?'cobro:'+(sg[1]||''):'')))));
+    const cm=x.txt.match(/COP ([\d,]+)/), copv=cm?+cm[1].replace(/,/g,''):null;
+    D.out.push({dir:ent?'c':'p',key,n:x.k==='imp'?'4x1000':(sg[1]||''),con:x.k==='imp'?x.txt:sg.slice(2).join(' · '),or:x.k==='imp'?'Automático':(ent?'Ya entró':'Ya salió'),f:'',mon:x.k==='imp'||copv?'COP':'USD',m:x.k==='imp'?Math.round(x.usd*T):(copv||x.usd),ed:null,ya:true}); });
+  /* a la moneda de su contraparte */
+  const enBol=o=>{ const b=bol(o.key)||''; o.bol=b; o.v=b==='COP'?(o.mon==='COP'?o.m:o.m*T):(o.mon==='COP'?o.m/T:o.m); return o; };
+  D.out.forEach(enBol); D.atr.forEach(enBol);
+  /* cuadre contra la Caja de esa semana */
+  const tot={}; ['COP','USD',''].forEach(b=>{ const B=P.B[b]; tot[b]={e:B.e[i]||0,s:B.s[i]||0};
+    ['c','p'].forEach(d=>{ const suma=D.out.filter(o=>o.bol===b&&o.dir===d).reduce((a,o)=>a+o.v,0), caja=d==='c'?tot[b].e:tot[b].s, dif=caja-suma;
+      if(Math.abs(dif)>(b==='COP'?5000:1)) D.out.push({dir:d,key:'',bol:b,n:'Otros de la Caja',con:'sin línea propia (ver Caja)',or:'Caja',f:'',mon:b==='COP'?'COP':'USD',m:dif,v:dif,ed:null,ya:true}); }); });
+  D.P=P; D.tot=tot; D.i=i; return D; }
+/* ---- pintar ---- */
+function _z216Fmt(mon,v){ return mon==='COP'?'COP '+_z215Cop(v):'US$ '+_ec2(v); }
+function _z216Fila(o,i,N){ const ed=o.ed, id=esc4(JSON.stringify(ed||{})), sel=ed?'<select class="z-in" data-z216="mover" data-ed="'+id+'" data-f="'+esc4(o.f)+'" aria-label="Mover a otra semana"><option value="">Mover a…</option>'
+    +Array.from({length:12},(x,j)=>j).filter(j=>j!==i).map(j=>'<option value="'+j+'">'+_v3Lab(j)+'</option>').join('')+'</select>':'';
+  const ch=o.bol==='COP'?_z215Chip('COP'):(o.bol==='USD'?_z215Chip('USD'):'<span class="z-tag idle">sin moneda</span>');
+  const ori={Plan:'idle',Acuerdo:'idle',Regla:'idle','A mano':'warn',Movido:'warn','En partes':'warn',Fijo:'idle',Impuesto:'idle',Andrés:'info',Contrato:'idle',Automático:'idle','Ya salió':'ok','Ya entró':'ok',Caja:'idle'}[o.or]||'idle';
+  const otra=o.bol&&((o.bol==='COP')!==(o.mon==='COP'))?'<span class="z13-nota">en '+(o.bol==='COP'?'pesos':'dólares')+' a la TRM de hoy: '+_z216Fmt(o.bol,o.v)+'</span>':'';
+  return '<tr'+(o.ya?' class="z216-ya"':'')+'><td><b>'+esc4(o.n)+'</b><span class="z13-nota">'+esc4(o.con)+'</span></td><td>'+_z26tag(ori,o.or)+' '+ch+'</td>'
+    +'<td>'+(ed&&!o.sinFecha?'<input class="z-in" type="date" data-z216="f" data-ed="'+id+'" value="'+esc4(o.f)+'" aria-label="Fecha">':(o.f&&!o.sinFecha?_z216Dia(o.f):'—'))+'</td>'
+    +'<td class="n">'+(ed&&ed.parcial?'<span class="z13-mon"><span class="z13-usd">'+(o.mon==='COP'?'COP':'US$')+'</span><input class="z-in n" type="text" inputmode="decimal" data-z216="m" data-ed="'+id+'" data-f="'+esc4(o.f)+'" data-tot="'+o.m+'" value="'+(o.mon==='COP'?_z215Cop(o.m):_ec2(o.m))+'" aria-label="Monto de esta semana"></span>'
+      :'<b>'+_z216Fmt(o.mon,o.m)+'</b>')+otra+'</td>'
+    +'<td class="n"><span class="z-acc">'+(ed?'<button type="button" class="z-btn sm" data-z216="otra" data-ed="'+id+'" data-f="'+esc4(o.f)+'">Otra semana</button>'+sel:'')
+      +(ed&&ed.tipo==='fx'?'<button type="button" class="z-btn sm" data-z216="pag" data-ed="'+id+'">Pagada</button>':'')
+      +(o.traer?'<button type="button" class="z-btn sm" data-z216="traer" data-ed="'+esc4(JSON.stringify(o.traer))+'" data-f="'+esc4(o.f)+'">Traer a esta semana</button>':'')
+      +(!ed&&o.c&&o.c.id&&!o.ya&&!o.traer?'<button type="button" class="z-btn q sm" data-z216="ir" data-cp="'+esc4(o.c.id)+'">Abrir en Planes</button>':'')+'</span></td></tr>'; }
+function _z216HTML(){ const N=12; let i=Z216.i; if(!(i>=0&&i<N)) i=Z216.i=1;
+  const D=_z216Datos(i), P=D.P, T=D.T, H=i=>_v3Lab(i);
+  const kp=(b,t)=>{ const x=D.tot[b], n=x.e-x.s, fm=b==='COP'?(v=>'COP '+_z215Cop(v)):(v=>'US$ '+_z215U(v));
+    if(Math.abs(x.e)<0.5&&Math.abs(x.s)<0.5) return '';
+    return '<div class="z216-k '+(b==='COP'?'cop':(b==='USD'?'usd':'sin'))+'"><span class="lb">'+t+' · neto</span><b class="'+(n<0?'neg':'')+'">'+(n<0?'−':'+')+fm(Math.abs(n)).replace(/^(COP|US\$) /,'$1 ')+'</b><span class="s">entra '+fm(x.e)+' · sale '+fm(x.s)+'</span></div>'; };
+  const totU=D.tot.COP.e/T-D.tot.COP.s/T+(D.tot.USD.e-D.tot.USD.s)+(D.tot[''].e-D.tot[''].s);
+  const ord=(a,b)=>(a.ya?1:0)-(b.ya?1:0)||(a.f||'9').localeCompare(b.f||'9')||(''+a.n).localeCompare(''+b.n);
+  const sale=D.out.filter(o=>o.dir==='p').sort(ord), ent=D.out.filter(o=>o.dir==='c').sort(ord), atr=D.atr.map(o=>Object.assign({},o,{traer:o.auto?null:o.ed,ed:null})).sort(ord);
+  const tabla=(t,L,vac)=>'<section class="z-box z216-b"><div class="z-wrap"><table class="z-t z216-t"><thead><tr><th>'+t+'</th><th>Origen</th><th>Fecha</th><th class="n">Monto</th><th></th></tr></thead><tbody>'
+    +(L.length?L.map(o=>_z216Fila(o,i,N)).join(''):'<tr><td colspan="5" class="z-mut">'+vac+'</td></tr>')+'</tbody></table></div></section>';
+  const atrT=atr.length?'<section class="z-box z216-b"><div class="z-wrap"><table class="z-t z216-t"><thead><tr><th>Vencido de clientes que no cuenta</th><th>Origen</th><th>Fecha</th><th class="n">Monto</th><th></th></tr></thead><tbody>'
+    +atr.map(o=>_z216Fila(o,i,N)).join('')+'</tbody></table></div>'
+    +'<div class="z-bf">No cuentan en la Caja hasta que los programes. "Traer" los pone en esta semana.</div></section>':'';
+  const head='<div class="z-ph"><h2>Planes</h2>'+_z213Seg()+'<span class="z-sp"></span><span class="z216-nav"><button type="button" class="z-btn sm" data-z216="sem" data-i="'+(i-1)+'"'+(i<=0?' disabled':'')+' aria-label="Semana anterior">‹</button>'
+    +'<b>Semana del '+_z216Dia(_p14Iso(D.ini))+' al '+_z216Dia(_p14Iso(D.fin))+(i===0?' · esta semana':(i===1?' · la próxima':''))+'</b><button type="button" class="z-btn sm" data-z216="sem" data-i="'+(i+1)+'"'+(i>=N-1?' disabled':'')+' aria-label="Semana siguiente">›</button></span></div>';
+  return head+'<div class="z216-ks">'+kp('COP','Pesos')+kp('USD','Dólares')+kp('','Sin moneda')
+    +'<div class="z216-k tot"><span class="lb">Total ≈ US$ · neto</span><b class="'+(totU<0?'neg':'')+'">'+(totU<0?'−':'+')+'US$ '+_z215U(Math.abs(totU))+'</b><span class="s">pesos a la TRM de hoy ('+fmtUSDs(T)+')</span></div></div>'
+    +tabla('Sale',sale,'Nada sale esta semana.')+tabla('Entra',ent,'Nada entra esta semana.')+atrT
+    +'<div class="z-bf z216-f">Lo que cambias aquí se guarda donde ya vive: la cuota del acuerdo, la fecha a mano o las partes de la factura, la fecha del fijo. La Caja, Planes y el Excel de trabajo dicen lo mismo. Todo tiene Deshacer.</div>'; }
+/* ---- acciones ---- */
+function _z216Fecha(ed,iso,msg){ if(!ed||!iso) return false; const s=_z216Snap(); let ok=false;
+  if(ed.tipo==='lin'){ const c=_v3Cp(ed.cp); if(c&&_v3Lin(c,c.act).some(l=>l.id===ed.id)){ _v3LinSet(c,c.act,ed.id,'f',iso); ok=true; } }
+  else if(ed.tipo==='fx'){ cxpPlan(ed.acre,ed.id,iso); ok=true; }
+  else if(ed.tipo==='gasto'){ const g=(GASTOS||[]).find(x=>x.id===ed.gid); if(g){ g.mover=(g.mover&&typeof g.mover==='object')?g.mover:{}; if(iso===ed.occ) delete g.mover[ed.occ]; else g.mover[ed.occ]=iso; if(!Object.keys(g.mover).length) delete g.mover; ok=true; } }
+  if(ok) _z216Hecho(msg||('Pasa al '+_z216Dia(iso)),s); return ok; }
+function _z216Parcial(ed,f,val,tot){ const v=_z27Num(val); if(!isFinite(v)||v<0||Math.abs(v-tot)<0.005) return; if(v>tot+0.005){ z26Aviso('Ese monto es mayor que lo que hay esta semana'); renderPlanes(); return; }
+  const s=_z216Snap(), sig=_z216Mas(f,7), resto=tot-v;
+  if(ed.tipo==='lin'){ const c=_v3Cp(ed.cp); if(!c) return; const l=_v3Lin(c,c.act).find(x=>x.id===ed.id); if(!l) return;
+    if(ed.cop){ _v3LinSet(c,c.act,ed.id,'cop',Math.round(v)); const nid=_v3LinAdd(c,c.act,sig,_z213r2(resto/_z213Trm()),(l.c||'')+' · resto'); if(nid){ const x=_z213Raw(c,c.act,nid); if(x){ x.mon='COP'; x.cop=Math.round(resto); } } }
+    else { _v3LinSet(c,c.act,ed.id,'m',_z213r2(v)); _v3LinAdd(c,c.act,sig,_z213r2(resto),(l.c||'')+' · resto'); }
+    if(v<0.005) _v3LinDel(c,c.act,ed.id); }
+  else if(ed.tipo==='fx'){ const k=ed.acre+':'+ed.id; CXPMIO[k]=CXPMIO[k]||{}; if(v>0.005) CXPMIO[k].partes=[{fecha:f,monto:_z213r2(v)}]; CXPMIO[k].planFecha=sig; }
+  else return;
+  _z216Hecho('Esta semana '+(ed.cop||ed.tipo==='fx'&&tot>1e5?_z215Cop(v):_ec2(v))+'; el resto pasa al '+_z216Dia(sig),s); }
+function _z216Ed(t){ try{ return JSON.parse(t.dataset.ed||'null'); }catch(e){ return null; } }
+document.addEventListener('click',e=>{ const t=e.target.closest&&e.target.closest('[data-z216]'); if(!t||!t.closest('#v-planes')) return; const a=t.dataset.z216;
+  try{
+    if(a==='vista'){ Z213.vista='sem'; Z26.pop=null; renderPlanes(); return; }
+    if(a==='sem'){ Z216.i=Math.max(0,Math.min(11,+t.dataset.i)); renderPlanes(); return; }
+    if(a==='ir'){ Z213.vista='cuotas'; Z213.cp=t.dataset.cp; Z213.marc={}; renderPlanes(); return; }
+    const ed=_z216Ed(t); if(!ed) return;
+    if(a==='otra') return void _z216Fecha(ed,_z216Mas(t.dataset.f,7));
+    if(a==='traer') return void _z216Fecha(ed,_v3Mover(t.dataset.f,Z216.i),'Queda en la semana del '+_z216Dia(_p14Iso(addD(_v3L0(),7*Z216.i))));
+    if(a==='pag'&&ed.tipo==='fx'){ const c=_v3Cp('pago:'+ed.acre); if(c){ _z2131FxPag(c,ed.id,true); renderPlanes(); } return; }
+  }catch(err){ console.warn('v2.16',err); } });
+document.addEventListener('change',e=>{ const t=e.target; if(!t||!t.dataset||!t.dataset.z216||!t.closest('#v-planes')) return; const a=t.dataset.z216, ed=_z216Ed(t); if(!ed) return;
+  try{
+    if(a==='f'&&t.value) return void _z216Fecha(ed,t.value);
+    if(a==='mover'&&t.value!=='') return void _z216Fecha(ed,_v3Mover(t.dataset.f,+t.value),'Pasa a la semana del '+_z216Dia(_p14Iso(addD(_v3L0(),7*(+t.value)))));
+    if(a==='m') return void _z216Parcial(ed,t.dataset.f,t.value,+t.dataset.tot);
+  }catch(err){ console.warn('v2.16',err); } });
+/* el botón "Semana" junto a Cuotas y 12 semanas */
+const _z213SegAntes216=_z213Seg;
+_z213Seg=function(){ const h=_z213SegAntes216.apply(this,arguments), on=Z213.vista==='sem';
+  let x=on?h.replace(/ class="on" aria-pressed="true"/g,' aria-pressed="false"'):h;
+  return x.replace(/<\/div>$/,'<button type="button" data-z216="vista"'+(on?' class="on" aria-pressed="true"':' aria-pressed="false"')+'>Semana</button></div>'); };
+const _renderPlanesAntes216=renderPlanes;
+renderPlanes=function(){ const v=document.getElementById('v-planes'); if(!v) return; if(Z213.vista!=='sem') return _renderPlanesAntes216.apply(this,arguments);
+  try{ _z213Eventos(v); }catch(e){}
+  try{ v.innerHTML=_z216HTML(); }catch(e){ console.warn('v2.16 semana',e); Z213.vista='cuotas'; return _renderPlanesAntes216.apply(this,arguments); } };
+/* desde la Caja: clic en el encabezado de una semana abre Planes › Semana en esa semana */
+function z216Abrir(i){ Z216.i=i; Z213.vista='sem'; navTo('planes'); renderPlanes(); try{ window.scrollTo(0,0); }catch(e){} }
+const _p14CajaAntes216=_p14Caja;
+_p14Caja=function(){ let h=_p14CajaAntes216.apply(this,arguments);
+  try{ h=h.replace(/(<table class="z-t" id="z2(?:6|15)Caja"><thead><tr><th>Concepto<\/th>)([\s\S]*?)(<\/tr><\/thead>)/,(m,a,b,c)=>{ let j=0;
+      return a+b.replace(/<th class="n([^"]*)"([^>]*)>([^<]*)<\/th>/g,(mm,cl,at,tx)=>{ const k=j++; if(k>=12) return mm; return '<th class="n'+cl+'"'+at+'><button type="button" class="z216-th" onclick="z216Abrir('+k+')" title="Abrir esta semana en Planes › Semana">'+tx+'</button></th>'; })+c; }); }
+  catch(e){ console.warn('v2.16 caja',e); }
+  return h; };
+/* ===================================================================
+   v2.16.1 · Actualización preparada: registrar un pago de un plan
+   Esteban (23-nov-2026): "tengo ya pagados los [monto] de la semana pasada a Eaglerise, para que se marque".
+   - {tipo:'pagoPlan', nombre, cp, f, m, fecha, medio?, ref?}: busca en el acuerdo vigente de esa contraparte la cuota con
+     fecha f y monto m, y le registra el pago (z27Pagar: fecha y medio, el mismo "Pagado" de Planes).
+     Si la cuota ya está pagada o no está, no hace nada y el nombre del paso lo dice.
+   Estado: no agrega llaves.
+   =================================================================== */
+function _ztpPagoPlan(paso){ const c=_v3Cp(paso.cp);
+  if(!c||c.act==='base'){ _z2141Nota(paso,'no se registró: '+(c?c.n+' no tiene acuerdo propio':'no encontré la contraparte')); return false; }
+  const x=_z27Vista(c).L.find(y=>y.l.f===paso.f&&Math.abs((+y.l.m||0)-(+paso.m||0))<0.5);
+  if(!x){ _z2141Nota(paso,'no se registró: no encontré la cuota del '+paso.f); return false; }
+  if((+x.e.pend||0)<=0.5){ _z2141Nota(paso,'ya estaba pagada'); return false; }
+  const r=z27Pagar(c.id,x.l.id,{m:Math.min(+paso.m,+x.e.pend),f:paso.fecha||paso.f,medio:paso.medio||'banco',ref:paso.ref||'Actualización preparada'});
+  return !!r; }
+const _ztpUnoAntes2161=_ztpUno;
+_ztpUno=async function(P,hecho){ const L=(P&&P.pasos)||[]; if(!L.some(p=>p.tipo==='pagoPlan')) return _ztpUnoAntes2161.apply(this,arguments);
+  L.filter(p=>p.tipo==='pagoPlan').forEach(p=>{ _ztpPagoPlan(p); hecho.push(p.nombre); });
+  return _ztpUnoAntes2161.call(this,Object.assign({},P,{pasos:L.filter(p=>p.tipo!=='pagoPlan')}),hecho); };
+</script>

@@ -1,0 +1,16 @@
+/* v2.17 · Solenium en dos cuentas */
+.z217{margin:12px 0 14px}
+.z217-tabs{display:grid;grid-template-columns:1fr 1fr minmax(180px,.8fr);gap:10px}
+.z217-tab{font:inherit;color:inherit;text-align:left;cursor:pointer;border:1px solid var(--z-idle-s);border-radius:var(--z-r2);background:var(--card,#fff);padding:10px 14px;display:flex;flex-direction:column;gap:2px}
+.z217-tab:hover{border-color:var(--z-idle)}
+.z217-tab.on{border-color:var(--z-ink);box-shadow:inset 0 3px 0 var(--z-ink)}
+.z217-tab .n,.z217-tot span{font-size:13px;font-weight:600;color:var(--z-idle)}
+.z217-tab b,.z217-tot b{font-size:20px;font-variant-numeric:tabular-nums}
+.z217-tab small,.z217-tot small{font-size:13px;color:var(--z-idle);font-variant-numeric:tabular-nums}
+.z217-tab small i{font-style:normal;color:var(--z-crit)}
+.z217-tot{border:1px dashed var(--z-idle-s);border-radius:var(--z-r2);padding:10px 14px;display:flex;flex-direction:column;gap:2px}
+.z217-pie{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-top:8px;font-size:13px;color:var(--z-idle)}
+.z217-mov summary{cursor:pointer;color:var(--z-info)}
+.z217-mov select{max-width:380px;margin:6px 6px 0 0}
+.z217-cn{color:var(--z-idle);font-weight:500}
+@media (max-width:760px){.z217-tabs{grid-template-columns:1fr}}

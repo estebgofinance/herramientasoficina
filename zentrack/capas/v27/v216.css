@@ -1,0 +1,17 @@
+/* v2.16 · Planes › Semana */
+.z216-nav{display:inline-flex;align-items:center;gap:8px;font-size:15px}
+.z216-ks{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:0 0 14px}
+.z216-k{border:1px solid var(--z-idle-s);border-radius:var(--z-r2);padding:10px 14px;display:flex;flex-direction:column;gap:2px;background:var(--card,#fff)}
+.z216-k.cop{border-top:3px solid var(--z-ok)} .z216-k.usd{border-top:3px solid var(--z-info)} .z216-k.sin{border-top:3px solid var(--z-warn)} .z216-k.tot{border-top:3px solid var(--z-ink)}
+.z216-k .lb{font-size:13px;font-weight:600;color:var(--z-idle)}
+.z216-k b{font-size:20px;font-variant-numeric:tabular-nums}
+.z216-k b.neg{color:var(--z-crit)}
+.z216-k .s{font-size:13px;color:var(--z-idle);font-variant-numeric:tabular-nums}
+.z216-b{margin-bottom:14px}
+.z216-t td{vertical-align:middle}
+.z216-t .z-acc{display:inline-flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.z216-t select.z-in{width:auto}
+.z216-t input.z-in.n{width:140px}
+.z216-t tr.z216-ya td{color:var(--z-idle)}
+.z216-th{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+.z216-f{margin-top:4px}
