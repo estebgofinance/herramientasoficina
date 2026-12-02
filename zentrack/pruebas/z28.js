@@ -18,7 +18,7 @@ const {chromium}=require('playwright-core');const fs=require('fs');const os=requ
     if(u.includes('pdf.min.js'))return r.fulfill({body:fs.readFileSync(require.resolve('pdfjs-dist/build/pdf.min.js'),'utf8'),contentType:'text/javascript'});
     if(u.startsWith('http'))return r.fulfill({body:'',contentType:'text/javascript'});return r.continue();});
   await p.goto('file://'+__dirname+'/ASM4.html'); await p.waitForTimeout(400);
-  ok('versión v2.21 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.21'));
+  ok('versión v2.22 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.22'));
   await p.evaluate(s=>{applyState(JSON.parse(s));refreshAll();},fs.readFileSync(__dirname+'/RESP.json','utf8'));
   ok('un estado viejo (sin PRECIO) abre sin errores',errs.length===0&&await p.evaluate(()=>typeof PRECIO==='object'&&!Object.keys(PRECIO).length));
   await p.evaluate(()=>navTo('config')); await p.waitForTimeout(100);

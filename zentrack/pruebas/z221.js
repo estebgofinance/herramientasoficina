@@ -14,7 +14,7 @@ const {chromium}=require('playwright-core');const fs=require('fs');
     if(u.includes('exceljs.min.js'))return r.fulfill({body:fs.readFileSync(require.resolve('exceljs/dist/exceljs.min.js'),'utf8'),contentType:'text/javascript'});
     if(u.startsWith('http'))return r.fulfill({body:'',contentType:'text/javascript'});return r.continue();});
   await p.goto('file://'+__dirname+'/ASM4.html'); await p.waitForTimeout(400);
-  ok('versión v2.21 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.21'));
+  ok('versión v2.22 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.22'));
   await p.evaluate(s=>{applyState(JSON.parse(s));refreshAll();},fs.readFileSync(__dirname+'/RESP.json','utf8'));
   await p.evaluate(()=>navTo('config')); await p.waitForTimeout(100);
   await p.setInputFiles('#pkFile','DATOS.json'); await p.waitForFunction(()=>PKPREV&&PKPREV.res,null,{timeout:10000}); await p.evaluate(()=>pkAplicar());
@@ -30,40 +30,39 @@ const {chromium}=require('playwright-core');const fs=require('fs');
       L.forEach(o=>{ if(o.ya||!K.has(o.key)||!(Math.abs(+o.m||0)>0.005)) return; nf++; if(o.mon==='COP') cop+=+o.m; else usd+=+o.m; }); }
     return {cop:Math.round(cop),usd:Math.round(usd*100)/100,n:nf}; },keys);
 
-  /* ---- Clientes ---- */
+  /* ---- Clientes (desde la v2.22 abren en tarjetas y la ficha; aquí se revisa lo que sigue de la v2.21) ---- */
   await p.evaluate(()=>document.querySelector('nav.tabs button[data-v="clientes"]').click()); await p.waitForTimeout(400);
-  const C1=await p.evaluate(()=>({filas:document.querySelectorAll('#z221L tr.z221-sel[data-z221="cli"]').length,lista:getComputedStyle(document.getElementById('clList')).display,
-    cli:(document.querySelector('#z221L tr.on[data-c]')||{dataset:{}}).dataset.c,det:!!document.querySelector('#clDetail>#z221c'),despuesDeHead:(document.querySelector('#clDetail>#z221c')||{}).previousElementSibling?.classList.contains('ec9-head'),
-    mas:(()=>{ const d=document.querySelector('#clDetail>details.z221-mas'); return d?{abierto:d.open,abono:!!d.querySelector('.ec8-abono'),hijos:d.children.length}:null; })()}));
-  ok('Clientes abre en la tabla de todos ('+C1.filas+') y la lista de la izquierda queda oculta',C1.filas>=1&&C1.lista==='none');
-  ok('el detalle abre en lo nuevo, justo debajo del nombre del cliente',C1.det&&C1.despuesDeHead);
-  ok('lo de antes queda plegado, con el formulario de abono adentro ('+JSON.stringify(C1.mas)+')',!!C1.mas&&!C1.mas.abierto&&C1.mas.abono&&C1.mas.hijos>3);
-const Z17=await p.evaluate(()=>{ selCliData('Solenium'); const z=document.getElementById('z217'); return z?{fuera:!z.closest('details.z221-mas'),visible:z.offsetParent!==null}:null; });  ok('el selector Minigranjas/Extras de Solenium queda a la vista, fuera de lo plegado ('+JSON.stringify(Z17)+')',!Z17||(Z17.fuera&&Z17.visible));
-  const T1=await p.evaluate(()=>{ const t=document.querySelector('#z221c .z221-tab'); return t?{cop:+t.dataset.cop,usd:+t.dataset.usd,n:+t.dataset.n}:null; });
+  const C1=await p.evaluate(()=>({filas:document.querySelectorAll('#z221L .z222-card [data-z222="cli"]').length,lista:getComputedStyle(document.getElementById('clList')).display,
+    cli:(document.querySelector('#z221L .z222-card.on')||{dataset:{}}).dataset.c,det:!!document.querySelector('#clDetail>#z222c'),despuesDeHead:(document.querySelector('#clDetail>#z222c')||{}).previousElementSibling?.classList.contains('ec9-head'),
+    mas:(()=>{ const d=document.querySelector('#clDetail #z222old>details.z221-mas'); return d?{abierto:d.open,abono:!!d.querySelector('.ec8-abono'),hijos:d.children.length}:null; })()}));
+  ok('Clientes abre en las tarjetas de todos ('+C1.filas+') y la lista de la izquierda queda oculta',C1.filas>=1&&C1.lista==='none');
+  ok('el detalle abre en la ficha, justo debajo del nombre del cliente',C1.det&&C1.despuesDeHead);
+  ok('lo de antes queda plegado dentro de Movimientos, con el formulario de abono adentro ('+JSON.stringify(C1.mas)+')',!!C1.mas&&!C1.mas.abierto&&C1.mas.abono&&C1.mas.hijos>3);
+  const T1=await p.evaluate(c=>{ const k=document.querySelector('#z221L .z222-card[data-c="'+c+'"]'); return k?{cop:+k.dataset.cop,usd:+k.dataset.usd,n:+k.dataset.n}:null; },C1.cli);
   const S1=await sumaControl(['cobro:'+C1.cli]);
-  ok('"Cuándo entra" trae las mismas cuotas que el Control ('+JSON.stringify(T1)+' = '+JSON.stringify(S1)+')',!T1?S1.n===0:(T1.n===S1.n&&T1.cop===S1.cop&&Math.abs(T1.usd-S1.usd)<0.02));
-  const A1=await p.evaluate(c=>({filas:document.querySelectorAll('#z221c .z221-hech tbody tr').length,eca:(ECA||[]).filter(a=>a.cliente===c&&!a.via&&(+a.usd||0)>0.005).length}),C1.cli);
-  ok('"Lo que han pagado" trae sus abonos ('+A1.filas+' de '+A1.eca+')',A1.filas===Math.min(6,A1.eca));
-  const M1=await p.evaluate(c=>{ const d=document.querySelector('#clDetail>details.z221-mas'); d.open=true; d.dispatchEvent(new Event('toggle')); selCliData(c);
-    const d2=document.querySelector('#clDetail>details.z221-mas'); return d2&&d2.open; },C1.cli);
-  ok('abierto se queda abierto al volver a pintar',M1);
-  const R1=await p.evaluate(c=>{ selCliData(c); const d=document.querySelector('#clDetail>details.z221-mas'); d.open=false; d.dispatchEvent(new Event('toggle'));
-    document.querySelector('#z221c [data-z221="abono"]').click(); return document.querySelector('#clDetail>details.z221-mas').open; },C1.cli);
-  ok('"Registrar abono" abre lo plegado y lleva al formulario',R1);
-  const otro=await p.evaluate(c=>{ const r=[...document.querySelectorAll('#z221L tr[data-z221="cli"]')].find(x=>x.dataset.c!==c); if(!r) return null; r.click();
-    return {sel:(document.querySelector('#clDetail .ec9-head')||{}).textContent.indexOf(r.dataset.c)>=0?r.dataset.c:null,c:r.dataset.c,on:document.querySelector('#z221L tr.on')&&document.querySelector('#z221L tr.on').dataset.c}; },C1.cli);
-  ok('un clic en otra fila escoge ese cliente ('+JSON.stringify(otro)+')',!otro||(otro.sel===otro.c&&otro.on===otro.c));
+  ok('la tarjeta trae las mismas cuotas que el Control ('+JSON.stringify(T1)+' = '+JSON.stringify(S1)+')',!!T1&&T1.n===S1.n&&T1.cop===S1.cop&&Math.abs(T1.usd-S1.usd)<0.02);
+  const M1=await p.evaluate(c=>{ const d=document.querySelector('#clDetail #z222old>details.z221-mas'); d.open=true; d.dispatchEvent(new Event('toggle')); selCliData(c);
+    const d2=document.querySelector('#clDetail #z222old>details.z221-mas'); return d2&&d2.open&&document.querySelector('#z222c .z222-tab[data-t="mov"]').getAttribute('aria-selected')==='true'; },C1.cli);
+  ok('abierto se queda abierto al volver a pintar (en Movimientos)',M1);
+  const R1=await p.evaluate(c=>{ document.querySelector('#z222c [data-z222="tab"][data-t="ped"]').click(); document.querySelector('#z222c [data-z222="tab"][data-t="mov"]').click();
+    document.querySelector('#z222c [data-z222="form"][data-v$=":abono"]').click(); return !!document.querySelector('#z222c form[data-z222f="abono"]'); },C1.cli);
+  ok('"Registrar abono" abre el formulario en Movimientos',R1);
+  const otro=await p.evaluate(c=>{ const r=[...document.querySelectorAll('#z221L [data-z222="cli"]')].find(x=>x.dataset.c!==c); if(!r) return null; const oc=r.dataset.c; r.click();
+    return {sel:(document.querySelector('#clDetail .ec9-head')||{}).textContent.indexOf(oc)>=0?oc:null,c:oc,on:(document.querySelector('#z221L .z222-card.on')||{dataset:{}}).dataset.c}; },C1.cli);
+  ok('un clic en otra tarjeta escoge ese cliente ('+JSON.stringify(otro)+')',!otro||(otro.sel===otro.c&&otro.on===otro.c));
 
-  /* ---- Proveedores ---- */
+  /* ---- Proveedores: China, Finkargo y Fijos siguen con la vista de la v2.21 (Magnum y TIBA, ficha de la v2.22) ---- */
   await p.evaluate(()=>document.querySelector('nav.tabs button[data-v="proveedores"]').click()); await p.waitForTimeout(400);
-  await p.evaluate(()=>{ P14.acre='magnum'; renderPorPagar(); }); await p.waitForTimeout(200);
+  await p.evaluate(()=>{ P14.acre='china'; renderPorPagar(); }); await p.waitForTimeout(200);
   const P1=await p.evaluate(()=>({filas:document.querySelectorAll('#z221PL tr[data-z221="acr"]').length,aside:getComputedStyle(document.querySelector('#v-porpagar .p14-acr')).display,
-    blk:!!document.querySelector('#v-porpagar .p14-panel>#z221p'),mas:(()=>{ const d=document.querySelector('#v-porpagar .p14-panel>details.z221-mas'); return d?d.querySelectorAll('.p14-card').length:0; })(),
+    blk:!!document.querySelector('#v-porpagar .p14-panel>#z221p'),mas:(()=>{ const d=document.querySelector('#v-porpagar .p14-panel>details.z221-mas'); return d?d.children.length:0; })(),
     on:(document.querySelector('#z221PL tr.on')||{dataset:{}}).dataset.a,tab:(()=>{ const t=document.querySelector('#z221p .z221-tab'); return t?{cop:+t.dataset.cop,usd:+t.dataset.usd,n:+t.dataset.n}:null; })()}));
-  ok('Proveedores abre en la tabla de todos ('+P1.filas+'), sin la lista de la izquierda, con Magnum escogido',P1.filas>=3&&P1.aside==='none'&&P1.on==='magnum');
-  ok('el panel abre en lo nuevo y las tarjetas de antes quedan plegadas ('+P1.mas+')',P1.blk&&P1.mas>0);
-  const S2=await sumaControl(['pago:magnum']);
-  ok('"Cuándo sale" de Magnum = sus cuotas del Control ('+JSON.stringify(P1.tab)+' = '+JSON.stringify(S2)+')',!P1.tab?S2.n===0:(P1.tab.n===S2.n&&P1.tab.cop===S2.cop&&Math.abs(P1.tab.usd-S2.usd)<0.02));
+  ok('Proveedores abre en la tabla de todos ('+P1.filas+'), sin la lista de la izquierda, con China escogido',P1.filas>=3&&P1.aside==='none'&&P1.on==='china');
+  ok('el panel abre en lo nuevo y lo de antes queda plegado ('+P1.mas+')',P1.blk&&P1.mas>1);
+  const S2=await sumaControl(['pago:eagle','pago:nexus','pago:comp']);
+  ok('"Cuándo sale" de China = sus cuotas del Control ('+JSON.stringify(P1.tab)+' = '+JSON.stringify(S2)+')',!P1.tab?S2.n===0:(P1.tab.n===S2.n&&P1.tab.cop===S2.cop&&Math.abs(P1.tab.usd-S2.usd)<0.02));
+  await p.evaluate(()=>{ P14.acre='magnum'; renderPorPagar(); }); await p.waitForTimeout(200);
+  ok('Magnum abre en su ficha (v2.22)',await p.evaluate(()=>!!document.querySelector('#z222p')&&!document.querySelector('#z221p')));
   await p.evaluate(()=>document.querySelector('#z221PL tr[data-a="china"]').click()); await p.waitForTimeout(200);
   ok('un clic en China la escoge',await p.evaluate(()=>P14.acre==='china'&&!!document.querySelector('#z221p')));
 

@@ -14,7 +14,7 @@ const {chromium}=require('playwright-core');const fs=require('fs');
     if(u.includes('exceljs.min.js'))return r.fulfill({body:fs.readFileSync(require.resolve('exceljs/dist/exceljs.min.js'),'utf8'),contentType:'text/javascript'});
     if(u.startsWith('http'))return r.fulfill({body:'',contentType:'text/javascript'});return r.continue();});
   await p.goto('file://'+__dirname+'/ASM4.html'); await p.waitForTimeout(400);
-  ok('versión v2.21 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.21'));
+  ok('versión v2.22 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.22'));
   await p.evaluate(s=>{applyState(JSON.parse(s));refreshAll();},fs.readFileSync(__dirname+'/RESP.json','utf8'));
   await p.evaluate(()=>navTo('config')); await p.waitForTimeout(100);
   await p.setInputFiles('#pkFile','DATOS.json'); await p.waitForFunction(()=>PKPREV&&PKPREV.res,null,{timeout:10000}); await p.evaluate(()=>pkAplicar());
@@ -58,7 +58,7 @@ const {chromium}=require('playwright-core');const fs=require('fs');
   ok('un abono sin cuenta va a Minigranjas',/^(mg,?)+$/.test(C.k2)&&C.c2==='mg');
   ok('cada cuenta lista solo sus abonos ('+C.ex+')',/ecapr1/.test(C.ex)&&!/ecapr2/.test(C.ex)&&!C.mg);
   /* "Registrar abono" en pantalla, mirando Extras */
-  await p.evaluate(()=>{ navTo('clientes'); ECSEL=_ecClientes().find(x=>esInterno(x)); Z217.vista='mg'; renderClientes(); }); await p.waitForTimeout(150);
+  await p.evaluate(()=>{ navTo('clientes'); ECSEL=_ecClientes().find(x=>esInterno(x)); Z217.vista='mg'; if(typeof Z221!=='undefined') Z221.mas['cli:'+ECSEL]=true; renderClientes(); }); await p.waitForTimeout(150); /* v2.22: lo de antes va en Movimientos › Más opciones */
   const D0=await p.evaluate(()=>({bar:!!document.getElementById('z217'),tabs:document.querySelectorAll('[data-z217="vista"]').length,pr:!!document.querySelector('#clDetail details.pr28'),
     nom:document.querySelector('#clDetail .ec8-name').textContent}));
   await p.click('[data-z217="vista"][data-v="ex"]'); await p.waitForTimeout(150);
