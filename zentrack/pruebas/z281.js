@@ -16,7 +16,7 @@ const {chromium}=require('playwright-core');const fs=require('fs');
     if(u.includes('pdf.min.js'))return r.fulfill({body:fs.readFileSync(require.resolve('pdfjs-dist/build/pdf.min.js'),'utf8'),contentType:'text/javascript'});
     if(u.startsWith('http'))return r.fulfill({body:'',contentType:'text/javascript'});return r.continue();});
   await p.goto('file://'+__dirname+'/ASM4.html'); await p.waitForTimeout(400);
-  ok('versión v2.20 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.20'));
+  ok('versión v2.21 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.21'));
   const resp=fs.readFileSync(__dirname+'/RESP.json','utf8');
   const pend={id:'prueba',titulo:'Actualización de prueba aplicada',resumen:'Detailed, order report y precios.',pasos:[
     {tipo:'excel',nombre:'detailed y order report',archivos:[{nombre:'DET23.xlsx',b64:fs.readFileSync(__dirname+'/DET23.xlsx').toString('base64')},{nombre:'OR23.xlsx',b64:fs.readFileSync(__dirname+'/OR23.xlsx').toString('base64')}]},

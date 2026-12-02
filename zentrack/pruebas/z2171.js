@@ -12,7 +12,7 @@ const {chromium}=require('playwright-core');const fs=require('fs');
     if(u.includes('xlsx.full.min.js'))return r.fulfill({body:fs.readFileSync(require.resolve('xlsx/dist/xlsx.full.min.js'),'utf8'),contentType:'text/javascript'});
     if(u.startsWith('http'))return r.fulfill({body:'',contentType:'text/javascript'});return r.continue();});
   await p.goto('file://'+__dirname+'/ASM4.html'); await p.waitForTimeout(400);
-  ok('versión v2.20 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.20'));
+  ok('versión v2.21 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.21'));
   await p.evaluate(s=>{applyState(JSON.parse(s));refreshAll();},fs.readFileSync(__dirname+'/RESP.json','utf8'));
   await p.evaluate(()=>navTo('config')); await p.waitForTimeout(100);
   await p.setInputFiles('#pkFile','DATOS.json'); await p.waitForFunction(()=>PKPREV&&PKPREV.res,null,{timeout:10000}); await p.evaluate(()=>pkAplicar());
@@ -39,7 +39,7 @@ const {chromium}=require('playwright-core');const fs=require('fs');
   /* 2 · Cuentas › Libres por asignar */
   await p.evaluate(k=>{ _ztpAsignar({tipo:'asignar',nombre:'c',pedidos:[{k,cliente:'Por asignar'}]}); navTo('clientes'); renderClientes(); },A.k1); await p.waitForTimeout(150);
   const B0=await p.evaluate(()=>({it:!!document.querySelector('#clList [data-z2171="abrir"]'),pend:[...document.querySelectorAll('#clList .cl-item.pend')].some(x=>/Por asignar/.test(x.textContent))}));
-  await p.click('#clList [data-z2171="abrir"]'); await p.waitForTimeout(150);
+  await p.click('#z221L [data-z2171="abrir"]'); await p.waitForTimeout(150); /* v2.21: la lista de la izquierda se oculta; es una fila de la tabla de arriba */
   const B1=await p.evaluate(k=>({t:document.querySelector('#clDetail .ec8-name').textContent,fila:!!document.querySelector('#clDetail select[data-k="'+k+'"]')}),A.k1);
   await p.selectOption('#clDetail select[data-k="'+A.k1+'"]',CLI); await p.waitForTimeout(200);
   const B2=await p.evaluate(k=>({cli:EQ.find(e=>kOf(e)===k).cliente,mio:MIO.cli[k]}),A.k1);

@@ -14,7 +14,7 @@ const {chromium}=require('playwright-core');const fs=require('fs');
     if(u.includes('exceljs.min.js'))return r.fulfill({body:fs.readFileSync(require.resolve('exceljs/dist/exceljs.min.js'),'utf8'),contentType:'text/javascript'});
     if(u.startsWith('http'))return r.fulfill({body:'',contentType:'text/javascript'});return r.continue();});
   await p.goto('file://'+__dirname+'/ASM4.html'); await p.waitForTimeout(400);
-  ok('versión v2.20 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.20'));
+  ok('versión v2.21 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.21'));
   await p.evaluate(s=>{applyState(JSON.parse(s));refreshAll();},fs.readFileSync(__dirname+'/RESP.json','utf8'));
   await p.evaluate(()=>navTo('config')); await p.waitForTimeout(100);
   await p.setInputFiles('#pkFile','DATOS.json'); await p.waitForFunction(()=>PKPREV&&PKPREV.res,null,{timeout:10000}); await p.evaluate(()=>pkAplicar());
@@ -66,6 +66,7 @@ const {chromium}=require('playwright-core');const fs=require('fs');
     ab:(document.querySelector('#clDetail .ec8-abono b')||{}).textContent||'',eq:/Ningún pedido de China/.test(document.getElementById('clDetail').innerHTML)}));
   ok('pantalla: arriba las dos cuentas; Minigranjas con sus precios ('+D0.nom+')',D0.bar&&D0.tabs===2&&D0.pr&&/Minigranjas/.test(D0.nom));
   ok('pantalla: Extras sin precios de pedidos ni equipos vacíos ('+D1.nom+' · '+D1.ab+')',/Extras/.test(D1.nom)&&!D1.pr&&!D1.eq&&/Extras/.test(D1.ab));
+  if(await p.$('#z221c [data-z221="abono"]')){ await p.click('#z221c [data-z221="abono"]'); await p.waitForTimeout(100); } /* v2.21: el formulario va plegado; "Registrar abono" lo abre */
   await p.fill('#ecaMonto','150'); await p.fill('#ecaNota','prueba pantalla');
   await p.evaluate(()=>{ const b=[...document.querySelectorAll('#clDetail .ec8-abono button')].find(x=>/Aplicar/.test(x.textContent)); b.click(); }); await p.waitForTimeout(200);
   const D2=await p.evaluate(()=>{ const a=ECA.find(x=>x.nota==='prueba pantalla'); return a?{cta:a.cta,k:a.aplicado.map(x=>_z217CtaK(x.k)).join(',')}:null; });

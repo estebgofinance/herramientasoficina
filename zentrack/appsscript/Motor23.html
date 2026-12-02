@@ -351,5 +351,4 @@ _ztpUno=async function(P,hecho){ const L=(P&&P.pasos)||[]; if(!L.some(p=>p.tipo=
   await _ztpUnoAntes220.call(this,Object.assign({},P,{pasos:otros}),hecho);
   K.forEach(p=>{ _ztpCompromiso(p); hecho.push(p.nombre); });
   CONFIG.cambios[llave]={f:new Date().toISOString(),titulo:P.titulo||'',pasos:hecho.slice()}; };
-
 </script>

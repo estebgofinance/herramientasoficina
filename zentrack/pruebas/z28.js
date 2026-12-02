@@ -18,7 +18,7 @@ const {chromium}=require('playwright-core');const fs=require('fs');const os=requ
     if(u.includes('pdf.min.js'))return r.fulfill({body:fs.readFileSync(require.resolve('pdfjs-dist/build/pdf.min.js'),'utf8'),contentType:'text/javascript'});
     if(u.startsWith('http'))return r.fulfill({body:'',contentType:'text/javascript'});return r.continue();});
   await p.goto('file://'+__dirname+'/ASM4.html'); await p.waitForTimeout(400);
-  ok('versión v2.20 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.20'));
+  ok('versión v2.21 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.21'));
   await p.evaluate(s=>{applyState(JSON.parse(s));refreshAll();},fs.readFileSync(__dirname+'/RESP.json','utf8'));
   ok('un estado viejo (sin PRECIO) abre sin errores',errs.length===0&&await p.evaluate(()=>typeof PRECIO==='object'&&!Object.keys(PRECIO).length));
   await p.evaluate(()=>navTo('config')); await p.waitForTimeout(100);
@@ -55,7 +55,7 @@ const {chromium}=require('playwright-core');const fs=require('fs');const os=requ
   ok('cargar el mismo archivo otra vez no cambia nada',await p.evaluate(x=>{ const e=_prEq(x.k); return precioVenta(e)===x.p&&PRECIO[x.k].hist.length===1; },{k:pk.sp,p:a1.precio}));
 
   /* la tabla de precios en Clientes */
-  await p.evaluate(()=>{ navTo('clientes'); selCliData('Solenium'); }); await p.waitForTimeout(300);
+  await p.evaluate(()=>{ navTo('clientes'); if(typeof Z221!=='undefined') Z221.mas['cli:Solenium']=true; selCliData('Solenium'); }); await p.waitForTimeout(300); /* v2.21: Precios va dentro de lo plegado: se abre */
   const tb=await p.evaluate(()=>{ const d=document.querySelector('.pr28'); return d?{open:d.open,secs:[...d.querySelectorAll('tr.sec')].map(x=>x.textContent.split(' · ')[0]),res:d.querySelector('summary').textContent}:null; });
   ok('Clientes: tabla "Precios" con despachados sin factura, provisionales y standby ('+(tb&&tb.secs.join(', '))+')',!!tb&&tb.open&&tb.secs.includes('Despachados sin factura')&&tb.secs.includes('Provisionales')&&tb.secs.includes('Standby')&&/despachados? sin factura/.test(tb.res));
   ok('en pantalla el valor dice "provisional"; en el PDF del cliente no',await p.evaluate(()=>/provisional/.test(document.getElementById('v-clientes').innerHTML)&&!/provisional/i.test(_ecPdfHTML('Solenium'))));
