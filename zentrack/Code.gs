@@ -96,9 +96,11 @@ function saveState(payload) {
  * TRM oficial (Superfinanciera, datos.gov.co) para la herramienta. Desde el navegador de Apps Script no siempre se
  * puede leer directo; el servidor sí. Devuelve el texto JSON tal cual, o '' si no se pudo. No calcula nada.
  */
-function trmOficial() {
+function trmOficial(n) {
+  // n = cuántas publicaciones (v2.23 pide unos 4 meses para llenar los días que falten); sin n, las últimas 10
+  var lim = Math.max(1, Math.min(400, Math.floor(Number(n) || 10)));
   try {
-    var r = UrlFetchApp.fetch('https://www.datos.gov.co/resource/32sa-8pi3.json?$order=vigenciadesde%20DESC&$limit=10', {muteHttpExceptions: true});
+    var r = UrlFetchApp.fetch('https://www.datos.gov.co/resource/32sa-8pi3.json?$order=vigenciadesde%20DESC&$limit=' + lim, {muteHttpExceptions: true});
     return r.getResponseCode() === 200 ? r.getContentText() : '';
   } catch (e) {
     return '';

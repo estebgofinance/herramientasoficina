@@ -17,7 +17,7 @@ const {chromium}=require('playwright-core');const fs=require('fs');
     if(u.includes('xlsx.full.min.js'))return r.fulfill({body:fs.readFileSync(require.resolve('xlsx/dist/xlsx.full.min.js'),'utf8'),contentType:'text/javascript'});
     if(u.startsWith('http'))return r.fulfill({body:'',contentType:'text/javascript'});return r.continue();});
   await p.goto('file://'+__dirname+'/ASM4.html'); await p.waitForTimeout(400);
-  ok('versión v2.22 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.22'));
+  ok('versión v2.23 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.23'));
   await p.evaluate(s=>{applyState(JSON.parse(s));refreshAll();},fs.readFileSync(__dirname+'/RESP.json','utf8'));
   await p.evaluate(()=>navTo('config')); await p.waitForTimeout(100);
   await p.setInputFiles('#pkFile','DATOS.json'); await p.waitForFunction(()=>PKPREV&&PKPREV.res,null,{timeout:10000}); await p.evaluate(()=>pkAplicar());
@@ -41,7 +41,7 @@ const {chromium}=require('playwright-core');const fs=require('fs');
     return {m,nuevos:ECA.length-n0,usd:a.usd,cuota:a.cuota===_B,nota:a.nota,A:_est(c.id,_A),B:_est(c.id,_B),btnB:!!document.querySelector('#z13Det [data-h="cob"]'+_q(_B)),
       baja:Math.round((s0-(ecTotales('Solenium')||{}).saldo)*100)/100}; });
   ok('"Cobrado" en la cuota B (con la A más vieja pendiente) tacha la B, no la A',A.B&&A.B.t==='Cobrada'&&A.A&&A.A.pend===5000&&A.cuota);
-  ok('la B ya no trae "Cobrado": no se puede cobrar dos veces (un solo abono de 10,000)',!A.btnB&&A.nuevos===1&&A.usd===10000&&A.m==='10,000');
+  ok('la B ya no trae "Cobrado": no se puede cobrar dos veces (un solo abono de 10,000; abre en pesos desde v2.23)',!A.btnB&&A.nuevos===1&&A.usd===10000&&A.m==='40,000,000');
   ok('el estado de cuenta baja lo mismo (10,000) y la nota no dice "Cobro del plan"',A.baja===10000&&!/Cobro del plan/.test(A.nota||''));
 
   /* ---- cuota en pesos cobrada: la TRM que se mueve no la reabre ---- */

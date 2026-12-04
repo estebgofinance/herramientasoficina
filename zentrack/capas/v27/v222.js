@@ -132,8 +132,8 @@ function _z222Celda(ent,l,campo,txt,cls){ const e=Z222.ed;
     return '<td class="z222-editing"><input class="z222-ein r num" id="z222In" type="text" inputmode="decimal" value="'+esc4(txt)+'" aria-label="Valor"></td>'; }
   return '<td class="z222-edc '+(cls||'')+'" tabindex="0" data-ent="'+esc4(ent)+'" data-ek="'+esc4(l.k)+'" data-ef="'+campo+'" title="Clic para cambiar">'+txt+'<span class="z222-pen" aria-hidden="true">✎</span></td>'; }
 function _z222Form(ent,split){ const hoy=_z221Hoy();
-  if(Z222.form===ent+':abono') return '<form class="z222-form" data-z222f="abono" data-ent="'+esc4(ent)+'"><label>Monto US$<input id="z222fM" inputmode="decimal" placeholder="100,000.00"></label><label>Fecha<input id="z222fF" type="date" value="'+hoy+'"></label>'
-    +(split?'<label>Cuenta<select id="z222fC"><option value="mg">Minigranjas</option><option value="ex">Extras</option></select></label>':'')+'<label class="w">Nota<input id="z222fN" placeholder="Transferencia"></label><button type="submit" class="z-btn sm z222-pri">Aplicar abono</button><button type="button" class="z-btn q sm" data-z222="form" data-v="">Cancelar</button><small class="mut">Se aplica a lo más vencido'+(split?' de esa cuenta':'')+'. Para abonos en pesos con TRM, usa Más opciones.</small></form>';
+  if(Z222.form===ent+':abono') return '<form class="z222-form" data-z222f="abono" data-ent="'+esc4(ent)+'"><label>Monto<input id="z222fM" inputmode="decimal" placeholder="5,000,000"></label><label>Moneda<select id="z222fMon"><option>COP</option><option>USD</option></select></label><label>Fecha<input id="z222fF" type="date" value="'+hoy+'"></label>'
+    +(split?'<label>Cuenta<select id="z222fC"><option value="mg">Minigranjas</option><option value="ex">Extras</option></select></label>':'')+'<label class="w">Nota<input id="z222fN" placeholder="Transferencia"></label><button type="submit" class="z-btn sm z222-pri">Aplicar abono</button><button type="button" class="z-btn q sm" data-z222="form" data-v="">Cancelar</button><small class="mut">Se aplica a lo más vencido'+(split?' de esa cuenta':'')+'. En pesos se pasa a dólares con la TRM oficial de la fecha: <span id="z222fT">'+esc4(_z223TrmTxt(hoy,0))+'</span></small></form>';
   if(Z222.form===ent+':linea') return '<form class="z222-form" data-z222f="linea" data-ent="'+esc4(ent)+'"><label class="w">Producto o cargo<input id="z222fP" placeholder="Cargo de transporte"></label>'
     +(split?'<label>Cuenta<select id="z222fC"><option value="ex">Extras</option><option value="mg">Minigranjas</option></select></label>':'')+'<label>Valor US$<input id="z222fV" inputmode="decimal" placeholder="2,500.00"></label><label>Vence<input id="z222fF" type="date" value="'+hoy+'"></label><button type="submit" class="z-btn sm z222-pri">Agregar al estado de cuenta</button><button type="button" class="z-btn q sm" data-z222="form" data-v="">Cancelar</button></form>';
   return ''; }
@@ -377,10 +377,11 @@ document.addEventListener('keydown',e=>{ const t=e.target; if(!t) return;
 document.addEventListener('submit',e=>{ const f=e.target; if(!f||!f.dataset||!f.dataset.z222f) return; e.preventDefault(); Z222.err='';
   const ent=f.dataset.ent, g=id=>{ const n=document.getElementById(id); return n?n.value:''; }, num=v=>parseFloat(String(v||'').replace(/,/g,'')), hoy=_z221Hoy();
   if(f.dataset.z222f==='abono'){ const c=ent.slice(4), m=num(g('z222fM')), fe=g('z222fF')||hoy, cta=g('z222fC'), nota=g('z222fN').trim();
-    if(!(m>0)){ Z222.err='Escribe el monto del abono en dólares.'; return void _z222Pintar(ent); }
-    const a={id:'eca'+((typeof _gidNuevo==='function')?_gidNuevo().replace(/^sp/,''):Date.now().toString(36)),cliente:c,fecha:fe,usd:Math.round(m*100)/100,cop:null,trm:null,nota:nota||'Abono registrado'};
+    const mon=g('z222fMon')==='COP'?'COP':'USD', trm=mon==='COP'?Math.round(_z223TrmInfo(fe).v*100)/100:null;
+    if(!(m>0)){ Z222.err='Escribe el monto del abono en '+(mon==='COP'?'pesos.':'dólares.'); return void _z222Pintar(ent); }
+    const a={id:'eca'+((typeof _gidNuevo==='function')?_gidNuevo().replace(/^sp/,''):Date.now().toString(36)),cliente:c,fecha:fe,usd:Math.round((mon==='COP'?m/trm:m)*100)/100,cop:mon==='COP'?Math.round(m):null,trm,nota:nota||'Abono registrado'};
     if(cta) a.cta=cta; ecAbonoAplicar(c,a,null); ECA.push(a);
-    const lab=_z222Aplicados(c).lab; _z222Anotar({ent,cat:'pagos',tipo:'Abono',c:'ok',campo:'abono',eca:a.id,lbl:(a.nota)+(cta?' · '+(cta==='ex'?'Extras':'Minigranjas'):''),desp:'US$ '+_z222N(a.usd),ap:(a.aplicado||[]).map(p=>({n:lab[p.k]||p.k,m:p.monto}))});
+    const lab=_z222Aplicados(c).lab; _z222Anotar({ent,cat:'pagos',tipo:'Abono',c:'ok',campo:'abono',eca:a.id,lbl:(a.nota)+(cta?' · '+(cta==='ex'?'Extras':'Minigranjas'):''),desp:(a.cop?'COP '+_z222N(a.cop,0)+' · ':'')+'US$ '+_z222N(a.usd),ap:(a.aplicado||[]).map(p=>({n:lab[p.k]||p.k,m:p.monto}))});
     Z222.form=null; _ecListo(); return; }
   if(f.dataset.z222f==='linea'){ const c=ent.slice(4), p=g('z222fP').trim(), v=num(g('z222fV')), fe=g('z222fF'), cta=g('z222fC');
     if(!p){ Z222.err='Escribe qué producto o cargo es.'; return void _z222Pintar(ent); } if(!(v>0)){ Z222.err='Escribe el valor en dólares.'; return void _z222Pintar(ent); }
@@ -393,7 +394,7 @@ document.addEventListener('submit',e=>{ const f=e.target; if(!f||!f.dataset||!f.
     if(m>tot+0.5){ Z222.err='El pago no puede ser mayor que lo que falta ('+(r.mon==='COP'?_z221Cop(tot):_z221Usd(tot))+').'; return void _z222Pintar(ent); }
     const nom=r.id?'Factura '+r.id:r.con;
     if(r.ed&&r.ed.tipo==='lin'){ const trm=r.mon==='COP'?(_z2132TrmDia(fe)||_p14Trm()):1, usd=_z213r2(r.mon==='COP'?m/trm:m);
-      if(z27Pagar(r.ed.cp,r.ed.id,{m:usd,f:fe,medio:'banco',ref:'Ficha'})){ const L=_z27Reg()[r.ed.id]||[], x=L[L.length-1]||{};
+      if(z27Pagar(r.ed.cp,r.ed.id,r.mon==='COP'?{f:fe,medio:'banco',ref:'Ficha',cop:mv?Math.round(m):null}:{m:usd,f:fe,medio:'banco',ref:'Ficha'})){ const L=_z27Reg()[r.ed.id]||[], x=L[L.length-1]||{};
         _z222Anotar({ent,cat:'pagos',tipo:m>=tot-0.5?'Pago':'Pago parcial',c:'ok',campo:'pago-reg',lin:r.ed.id,ts:x.ts,pf:fe,pm:m,lbl:nom+' · '+_z221F(fe),desp:r.mon==='COP'?_z221Cop(m):_z221Usd(m)}); } }
     else if(r.ed&&r.ed.tipo==='fx'){ if(m<tot-0.5){ Z222.err='Una factura de la regla se paga completa; para pagos parciales usa el plan propio.'; return void _z222Pintar(ent); }
       const c=_v3Cp('pago:'+acre); _z2131FxPag(c,r.id,true); const k=acre+':'+r.id; CXPMIO[k]=CXPMIO[k]||{}; CXPMIO[k].pagadaF=fe; CXPMIO[k].pagadaM=Math.round(m); CXPMIO[k].pagadaMon=r.mon;

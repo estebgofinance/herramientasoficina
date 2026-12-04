@@ -29,7 +29,7 @@ async function malFormado(fx){ const z=await JSZip.loadAsync(fs.readFileSync(fx)
     if(u.includes('datos.gov.co')) return trmOk?r.fulfill({body:JSON.stringify([{valor:'3500.25',unidad:'COP',vigenciadesde:'2026-10-30T00:00:00.000',vigenciahasta:'2026-11-03T00:00:00.000'},{valor:'3490',unidad:'COP',vigenciadesde:'2026-10-29T00:00:00.000',vigenciahasta:'2026-10-29T00:00:00.000'}]),contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'}}):r.fulfill({status:503,body:''});
     if(u.startsWith('http'))return r.fulfill({body:'',contentType:'text/javascript'});return r.continue();});
   await p.goto('file://'+__dirname+'/ASM4.html'); await p.waitForTimeout(400);
-  ok('versión v2.22 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.22'));
+  ok('versión v2.23 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.23'));
   await p.evaluate(s=>{applyState(JSON.parse(s));refreshAll();},fs.readFileSync(__dirname+'/RESP.json','utf8'));
   ok('un estado viejo abre sin TRM oficial guardada',await p.evaluate(()=>typeof TRMOF==='object'&&Object.keys(TRMOF).length===0));
   await p.evaluate(()=>navTo('config')); await p.waitForTimeout(100);

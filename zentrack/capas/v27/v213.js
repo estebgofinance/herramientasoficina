@@ -157,7 +157,7 @@ function _z213DetHTML(c,r){
       +'<td class="n">'+(edit?'<span class="z13-mon">'+(su&&!cop?'<span class="z13-usd">USD</span>':'<select class="z-in" data-h="mon" data-id="'+id+'" aria-label="Moneda"><option'+(cop?'':' selected')+'>USD</option><option'+(cop?' selected':'')+'>COP</option></select>')
         +'<input class="z-in n z13-mo" type="text" data-h="m" data-id="'+id+'" value="'+(cop?_z213Cop(l.cop):_z213Usd(l.m))+'" inputmode="decimal" aria-label="Monto en '+(cop?'pesos':'dólares')+'"></span>':(cop?'COP '+_z213Cop(l.cop):''))+'</td>'
       +'<td class="n"><b>'+_z26m(l.m)+'</b>'+(cop?'<span class="z13-nota">TRM '+_z213Usd(l.trm)+'</span>':'')+'</td>'
-      +'<td class="z13-e">'+_z26tag(e.k,e.t)+(e.pag>0.5&&!done?'<span class="z13-nota">'+(cobro?'abonado ':'pagado ')+_z26m(e.pag)+'</span>':'')+'</td>'
+      +'<td class="z13-e">'+_z26tag(e.k,e.t)+(e.pag>0.5&&!done?'<span class="z13-nota">'+(cobro?'abonado ':'pagado ')+(!cobro&&cop&&l.copPag>0?'COP '+_z213Cop(l.copPag):_z26m(e.pag))+'</span>':'')+'</td>'
       +'<td class="n"><span class="z-acc">'+acc+'</span></td></tr>';
     if(Z27.pg&&Z27.pg.cp===c.id&&Z27.pg.id===l.id) b+='<tr class="z-regr"><td colspan="7">'+_z27RegHTML(c,l,e)+'</td></tr>'; });
   if(!Ls.length) b='<tr><td colspan="7" class="z13-vacio">'+(edit?'Sin cuotas. Agrégalas arriba: fecha, concepto, monto y Enter.':'Nada programado.')+'</td></tr>';

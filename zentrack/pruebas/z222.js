@@ -16,7 +16,7 @@ const {chromium}=require('playwright-core');const fs=require('fs');
     if(u.includes('exceljs.min.js'))return r.fulfill({body:fs.readFileSync(require.resolve('exceljs/dist/exceljs.min.js'),'utf8'),contentType:'text/javascript'});
     if(u.startsWith('http'))return r.fulfill({body:'',contentType:'text/javascript'});return r.continue();});
   await p.goto('file://'+__dirname+'/ASM4.html'); await p.waitForTimeout(400);
-  ok('versión v2.22 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.22'));
+  ok('versión v2.23 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.23'));
   await p.evaluate(s=>{applyState(JSON.parse(s));refreshAll();},fs.readFileSync(__dirname+'/RESP.json','utf8'));
   await p.evaluate(()=>navTo('config')); await p.waitForTimeout(100);
   await p.setInputFiles('#pkFile','DATOS.json'); await p.waitForFunction(()=>PKPREV&&PKPREV.res,null,{timeout:10000}); await p.evaluate(()=>pkAplicar());
@@ -119,7 +119,7 @@ const {chromium}=require('playwright-core');const fs=require('fs');
   /* abono */
   const AB0=await sal();
   await p.evaluate(()=>document.querySelector('#z222c [data-z222="form"][data-v$=":abono"]').click()); await p.waitForTimeout(100);
-  await p.fill('#z222fM','1,500.00'); await p.fill('#z222fN','Abono de prueba'); await p.click('#z222c form[data-z222f="abono"] button[type="submit"]'); await p.waitForTimeout(200);
+  await p.selectOption('#z222fMon','USD'); await p.fill('#z222fM','1,500.00'); await p.fill('#z222fN','Abono de prueba'); await p.click('#z222c form[data-z222f="abono"] button[type="submit"]'); await p.waitForTimeout(200);
   const AB=await p.evaluate(()=>{ const a=ECA[ECA.length-1]; return {nota:a.nota,usd:a.usd,ap:(a.aplicado||[]).reduce((s,x)=>s+x.monto,0),cta:a.cta}; }), AB1=await sal();
   ok('Registrar abono lo aplica a lo más vencido de la cuenta ('+JSON.stringify(AB)+')',AB.nota==='Abono de prueba'&&AB.usd===1500&&Math.abs(AB.ap-1500)<0.01&&AB.cta==='mg'&&Math.abs((AB0-AB1)-1500)<0.02);
   /* producto o cargo */

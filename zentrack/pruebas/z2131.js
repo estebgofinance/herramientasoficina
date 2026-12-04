@@ -16,7 +16,7 @@ const {chromium}=require('playwright-core');const fs=require('fs');
     if(u.includes('xlsx.full.min.js'))return r.fulfill({body:fs.readFileSync(require.resolve('xlsx/dist/xlsx.full.min.js'),'utf8'),contentType:'text/javascript'});
     if(u.startsWith('http'))return r.fulfill({body:'',contentType:'text/javascript'});return r.continue();});
   await p.goto('file://'+__dirname+'/ASM4.html'); await p.waitForTimeout(400);
-  ok('versión v2.22 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.22'));
+  ok('versión v2.23 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.23'));
   await p.evaluate(s=>{applyState(JSON.parse(s));refreshAll();},fs.readFileSync(__dirname+'/RESP.json','utf8'));
   await p.evaluate(()=>navTo('config')); await p.waitForTimeout(100);
   await p.setInputFiles('#pkFile','DATOS.json'); await p.waitForFunction(()=>PKPREV&&PKPREV.res,null,{timeout:10000}); await p.evaluate(()=>pkAplicar());
@@ -96,7 +96,7 @@ const {chromium}=require('playwright-core');const fs=require('fs');
   /* ---- un contrato (automático) se cobra desde Planes ---- */
   await p.evaluate(()=>{ Z213.cp='cobro:Enexa S.A.S'; renderPlanes(); }); await p.waitForTimeout(150);
   const en=await p.evaluate(async()=>{ const b2=document.querySelector('#z13Det [data-h="cob"]'); if(!b2) return {};
-    const s0=(ecTotales('Enexa S.A.S')||{}).saldo, n0=ECA.length; b2.click(); await _w(); const i=document.querySelector('#z13Det .z-reg input[data-yr="m"]'); i.value='1000'; document.querySelector('#z13Det .z-reg [data-y="cbOk"]').click(); await _w();
+    const s0=(ecTotales('Enexa S.A.S')||{}).saldo, n0=ECA.length; b2.click(); await _w(); const mo=document.querySelector('#z13Det .z-reg [data-yr="mon"]'); if(mo){ mo.value='USD'; mo.dispatchEvent(new Event('change',{bubbles:true})); } const i=document.querySelector('#z13Det .z-reg input[data-yr="m"]'); i.value='1000'; document.querySelector('#z13Det .z-reg [data-y="cbOk"]').click(); await _w();
     return {b:true,n:ECA.length-n0,d:Math.round((s0-(ecTotales('Enexa S.A.S')||{}).saldo)*100)/100}; });
   ok('un contrato automático (Enexa) también se cobra desde Planes y baja su estado de cuenta ('+en.d+')',en.b&&en.n===1&&Math.abs(en.d-1000)<0.02);
 

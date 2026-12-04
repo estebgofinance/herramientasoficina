@@ -379,7 +379,7 @@ function _z214Aplicar(X){ const snap=serializeState(); let n=0; const idMap={};
   X.nuevas.forEach(o=>{ const c=_v3Cp(o.c.id); if(!c||c.act==='base') return; const cop=o.mon==='COP', usd=cop?_z213r2(o.m/_z213Trm()):_z213r2(o.m); let id=null;
     Z213.mudo++; try{ id=_v3LinAdd(c,c.act,o.f,usd,o.con); if(cop&&id){ const x=_z213Raw(c,c.act,id); if(x){ x.mon='COP'; x.cop=Math.round(o.m); } } } finally{ Z213.mudo--; }
     if(!id) return; _z213Log(c,{v:c.act,id,n:o.con,k:'add',a:{f:o.f,m:usd,cop:cop?Math.round(o.m):null}}); o.nid=id; n++; });
-  X.pagos.forEach(o=>{ const id=o.nueva?o.nueva.nid:(idMap[o.id]||o.id); if(!id) return; if(z27Pagar(o.c.id,id,{m:o.m,f:o.f,medio:o.medio,ref:'Excel'})) n++; });
+  X.pagos.forEach(o=>{ const id=o.nueva?o.nueva.nid:(idMap[o.id]||o.id); if(!id) return; if(z27Pagar(o.c.id,id,{m:o.m,f:o.f,medio:o.medio,ref:'Excel',cop:o.mon==='COP'?Math.round(o.monto):null})) n++; });
   X.cobros.forEach(o=>{ const id=o.nueva?o.nueva.nid:o.id; let a=null; Z2132.cuota=id||null;
     try{ a=z27Cobrar(o.c.id,{m:o.usd,f:o.f,cop:o.cop,trm:o.trm?Math.round(o.trm*100)/100:null,nota:''}); } finally{ Z2132.cuota=null; } if(a) n++; });
   X.fx.forEach(o=>{ const k=o.acre+':'+o.id; CXPMIO[k]=CXPMIO[k]||{};
