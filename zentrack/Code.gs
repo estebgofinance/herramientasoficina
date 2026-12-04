@@ -106,3 +106,15 @@ function trmOficial(n) {
     return '';
   }
 }
+
+function tasaEurUsd(desde) {
+  // v2.25: tasa euro → dólar de referencia del BCE (frankfurter.dev) desde una fecha; respaldo si el navegador no puede
+  var d = String(desde || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) d = Utilities.formatDate(new Date(Date.now() - 120 * 864e5), 'UTC', 'yyyy-MM-dd');
+  try {
+    var r = UrlFetchApp.fetch('https://api.frankfurter.dev/v1/' + d + '..?base=EUR&symbols=USD', {muteHttpExceptions: true});
+    return r.getResponseCode() === 200 ? r.getContentText() : '';
+  } catch (e) {
+    return '';
+  }
+}

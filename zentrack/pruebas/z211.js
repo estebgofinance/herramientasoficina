@@ -19,7 +19,7 @@ const foto=()=>{ const X=p14Calc('pago'), r=x=>Math.round(x*100)/100, o={W0:_p14
   await p.clock.setFixedTime(new Date(2026,9,30,10,0,0));
   await p.goto('file://'+__dirname+'/ASM4.html'); await p.waitForTimeout(400);
   await p.evaluate(()=>{ try{ P14._monUser=true; P14.mon='usd'; }catch(e){} });   /* v2.19: la Caja abre por moneda; esta prueba revisa la tabla en US$ */
-  ok('versión v2.24 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.24'));
+  ok('versión v2.25 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.25'));
   ok('arriba se ve la fecha con la que calcula',await p.evaluate(()=>document.getElementById('zdFecha').textContent==='Hoy · vie 30-oct-2026'));
   await p.evaluate(s=>{applyState(JSON.parse(s));refreshAll();},fs.readFileSync(__dirname+'/RESP.json','utf8'));
   await p.evaluate(()=>navTo('config')); await p.waitForTimeout(100);

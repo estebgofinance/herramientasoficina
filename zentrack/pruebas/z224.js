@@ -15,7 +15,7 @@ const {chromium}=require('playwright-core');const fs=require('fs');
     if(u.includes('exceljs.min.js'))return r.fulfill({body:fs.readFileSync(require.resolve('exceljs/dist/exceljs.min.js'),'utf8'),contentType:'text/javascript'});
     if(u.startsWith('http'))return r.fulfill({body:'',contentType:'text/javascript'});return r.continue();});
   await p.goto('file://'+__dirname+'/ASM4.html'); await p.waitForTimeout(400);
-  ok('versión v2.24 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.24'));
+  ok('versión v2.25 arriba',await p.evaluate(()=>document.getElementById('verTag').textContent.trim()==='v2.25'));
   const RESP=fs.readFileSync(__dirname+'/RESP.json','utf8');
   await p.evaluate(s=>{applyState(JSON.parse(s));refreshAll();},RESP);
   await p.evaluate(()=>navTo('config')); await p.waitForTimeout(100);
