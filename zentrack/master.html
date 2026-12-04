@@ -3075,7 +3075,7 @@ button.z222-line{cursor:pointer} .z222-line .r{text-align:right;white-space:nowr
     <input type="file" id="v2File" multiple accept=".xlsx,.xls,.pdf,.json" style="display:none" onchange="v2CargarArchivos(this)">
     <button class="loadbtn" style="display:none" onclick="facWizOpen()">Cargar facturas</button>
     <div class="corte">
-      <b id="verTag">v2.23</b>
+      <b id="verTag">v2.24</b>
     </div>
   </header>
 
@@ -9601,6 +9601,7 @@ function p14Calc(modo){
   }
   const chinaNat=row('china').v.slice();
   let planTot=0; const planProv={eagle:0,nexus:0,comp:0,sin:0}, chPlan={eagle:new Array(N).fill(0),nexus:new Array(N).fill(0),comp:new Array(N).fill(0),sin:new Array(N).fill(0)};
+  Object.keys(typeof _V3PROV==='object'?_V3PROV:{}).forEach(k=>{ if(planProv[k]==null){ planProv[k]=0; chPlan[k]=new Array(N).fill(0); } });   /* v2.24: proveedores de China nuevos */
   if(modo==='vence'){ if(venc>0){ R.china.v[0]+=venc; R.china.it[0]=vencIt.concat(R.china.it[0]); } }
   else { Object.keys(PLANCHINA).forEach(iso=>{ const v=_pcVal(iso), d=_p14D(iso), i=d?idx(d):N;
       Object.keys(v).forEach(k=>{ const n=+v[k]||0; if(!n||planProv[k]==null) return; planTot+=n; planProv[k]+=n;
@@ -12395,9 +12396,10 @@ _p14Caja=function(){
   rows+=fila(tg('sale','Sale'),sal,{cls:'tot'});
   if(ab.sale){
     rows+=fila(tg('china','China'),R.china.v,{cls:'kid',fila:'china'});
-    if(ab.china){ const ks=['eagle','nexus','comp'], Z=()=>new Array(N).fill(0), nat=X.W.map((w,i)=>ks.reduce((a,k)=>a+((X.natProv[k]||[])[i]||0),0));
+    if(ab.china){ const ks=Object.keys(_V3PROV), Z=()=>new Array(N).fill(0), nat=X.W.map((w,i)=>ks.reduce((a,k)=>a+((X.natProv[k]||[])[i]||0),0));
       const resto=X.W.map((w,i)=>R.china.v[i]-nat[i]-ks.reduce((a,k)=>a+((X.chPlan[k]||[])[i]||0),0));
-      ks.forEach(k=>{ rows+=fila(esc4(_V3PROV[k]),X.chPlan[k]||Z(),{cls:'kid',pad:48,fte:fte(cpOf('pago:'+k))}); });
+      ks.forEach(k=>{ if(['eagle','nexus','comp'].indexOf(k)<0&&!(X.chPlan[k]||[]).some(v=>Math.abs(v)>0.5)) return;   /* v2.24: uno nuevo sale solo si tiene giros */
+        rows+=fila(esc4(_V3PROV[k]),X.chPlan[k]||Z(),{cls:'kid',pad:48,fte:fte(cpOf('pago:'+k))}); });
       rows+=fila('Vence según Andrés y el plan no cubre',nat,{cls:'kid',pad:48});
       if(resto.some(v=>Math.abs(v)>0.5)) rows+=fila('Sin asignar y lo que paga Finkargo',resto,{cls:'kid',pad:48}); }
     rows+=fila('Magnum',R.mag.v,{cls:'kid',fila:'mag',fte:fte(cpOf('pago:magnum'))})+fila('TIBA',R.tiba.v,{cls:'kid',fila:'tiba',fte:fte(cpOf('pago:tiba'))});
@@ -12437,7 +12439,7 @@ function _z26Grilla(){
   Object.keys(cli).forEach(n=>{ if(!C.some(c=>c.dir==='c'&&c.n===n)&&nz(cli[n])) filas.push({c:null,dir:'c',n,sub:'',w:cli[n].slice(),atr:0,auto:true,items:it(esInterno(n)?'sole':'ext')}); });
   const E=X.W.map((w,i)=>R.ext.v[i]+R.sole.v[i]), sE=X.W.map((w,i)=>filas.reduce((a,f)=>a+f.w[i],0));
   if(sE.some((v,i)=>Math.abs(v-E[i])>0.5)) filas.push({c:null,dir:'c',n:'Otros cobros',sub:'',w:E.map((v,i)=>v-sE[i]),atr:0,auto:true,items:it('ext')});
-  const nC=filas.length, ks=['eagle','nexus','comp'];
+  const nC=filas.length, ks=Object.keys(_V3PROV);
   ks.forEach(k=>{ const c=C.find(x=>x.id==='pago:'+k); const pl=(X.chPlan[k]||Z()).slice(), na=(X.natProv[k]||Z()).slice(), w=pl.map((v,i)=>v+na[i]);
     if(!c&&!nz(w)) return;
     const at=c?M.F.filter(x=>x.c===c&&!x.lock&&x.l&&x.w===-1):[], atr=at.reduce((a,x)=>a+Math.max(0,x.m-(+Re[x.l.id]||0)),0), sinReg=at.filter(x=>Re[x.l.id]==null||Re[x.l.id]==='').length;
@@ -14512,7 +14514,7 @@ function _z213DetHTML(c,r){
   else est=_z26tag('idle',nomV);
   const kp=[];
   if(cobro){ const t=ecTotales(c.n)||{}; kp.push('Te debe <b>'+_z26m(t.saldo||0)+'</b>'); kp.push('vencido <b>'+_z26m(t.vencido||0)+'</b>'); }
-  else if(r.china){ const D=c.deudas||[]; kp.push('Le debes <b>'+_z26m(D.reduce((a,x)=>a+x.m,0))+'</b> según Andrés'); if(r.sinP>0.5) kp.push('<span class="z13-crit">vencido sin acuerdo <b>'+_z26m(r.sinP)+'</b></span>'); }
+  else if(r.china&&!((PLANES.provs||{})[c.prov])){ const D=c.deudas||[]; kp.push('Le debes <b>'+_z26m(D.reduce((a,x)=>a+x.m,0))+'</b> según Andrés'); if(r.sinP>0.5) kp.push('<span class="z13-crit">vencido sin acuerdo <b>'+_z26m(r.sinP)+'</b></span>'); }
   else if(c.baseT) kp.push(esc4(c.baseT));
   kp.push((edit?'En el acuerdo ':'Programado ')+'<b>'+_z26m(V.tot)+'</b>'); if(edit) kp.push('Pendiente <b>'+_z26m(V.pend)+'</b>');
   const pastPend=V.L.some(x=>x.e.past&&x.e.pend>0.5);
@@ -17608,7 +17610,7 @@ _ztpUno=async function(P,hecho){ const L=(P&&P.pasos)||[]; if(!L.some(p=>p.tipo=
 /* ===================================================================
    v2.23 · Pagos en pesos y TRM oficial de cada día
    Esteban (3-dic-2026): "cuando estoy marcando las cosas que se pagan, tenga esto en pesos". Al marcar "Pagado" en una
-   cuota de COP 1,200,000 el cuadro pedía US$ 344; a la TRM de otro día eso no da los mismos pesos y la cuota quedaba
+   cuota en pesos el cuadro pedía el monto en dólares; a la TRM de otro día eso no da los mismos pesos y la cuota quedaba
    con plata pendiente que nadie debe. Lo que pidió (respuestas 1-4 del 3-dic, punto 2 = A):
    - La TRM oficial vive en la herramienta y se actualiza sola: al abrir y al cambiar de día trae las publicadas por la
      Superfinanciera (datos.gov.co; si el navegador no puede, el servidor) y llena TODOS los días que falten, no solo hoy.
@@ -17743,6 +17745,53 @@ document.addEventListener('change',e=>{ const t=e.target; if(!t||!t.dataset||!t.
 /* ficha del cliente: la TRM del abono sigue a la fecha */
 document.addEventListener('change',e=>{ const t=e.target; if(!t||t.id!=='z222fF'||!t.closest||!t.closest('form[data-z222f="abono"]')) return;
   const s=document.getElementById('z222fT'); if(s) s.textContent=_z223TrmTxt(t.value,0); });
+/* ===================================================================
+   v2.24 · Proveedores de China nuevos, por datos (el primero: HCC)
+   Esteban (4-dic-2026) confirmó dos órdenes con un proveedor nuevo de China, en dólares, y aprobó la muestra de su
+   ficha: los giros programados por fecha y el último (el de llegada a Colombia) "por confirmar", sin fecha. No se le
+   cobra a ningún cliente: lo que haga falta lo ve en la Caja.
+   - Hasta la v2.23 los proveedores de China eran fijos en el código (Eaglerise, Nexus, Componentes). Ahora uno nuevo
+     vive en los datos: PLANES.provs = {clave:{n,razon,pais,mon,desde}}. Entra con el paso preparado "provNuevo" y desde
+     ahí es igual a Eaglerise y Nexus: Planes, Caja (fila propia dentro de China), Control, necesidad de efectivo,
+     Proveedores › China y el Excel de trabajo. Paga en dólares, como todo lo de China.
+   - Una cuota sin fecha ("por confirmar") se guarda en el plan pero no cuenta en la Caja hasta que tenga fecha.
+   Estado: no agrega llaves; PLANES gana "provs" y las líneas de un plan pueden ir sin fecha.
+   =================================================================== */
+const _Z224BASE={eagle:1,nexus:1,comp:1};
+function _z224Provs(){ return (typeof PLANES==='object'&&PLANES&&PLANES.provs&&typeof PLANES.provs==='object')?PLANES.provs:{}; }
+/* deja _V3PROV, los nombres de la Caja y la lista de Proveedores › China al día con los datos */
+function _z224Sync(){ const P=_z224Provs(), A=_Z221ACR.china;
+  Object.keys(P).forEach(k=>{ const n=(P[k]&&P[k].n)||k; _V3PROV[k]=n; _PC_NOM[k]=n; _Z219DEF['pago:'+k]=(P[k]&&P[k].mon)||'USD'; if(A.indexOf('pago:'+k)<0) A.push('pago:'+k); });
+  Object.keys(_V3PROV).forEach(k=>{ if(_Z224BASE[k]||P[k]) return; delete _V3PROV[k]; delete _PC_NOM[k]; delete _Z219DEF['pago:'+k]; const i=A.indexOf('pago:'+k); if(i>=0) A.splice(i,1); }); }
+const _v3CpsAntes224=_v3Cps;
+_v3Cps=function(){ _z224Sync(); const P=_z224Provs(), out=_v3CpsAntes224.apply(this,arguments);
+  out.forEach(c=>{ if(c.dir==='p'&&P[c.prov]) c.baseT=''; });   /* no viene de Andrés: sin "Fechas de Andrés" */
+  return out; };
+
+/* ---- una cuota sin fecha: en el plan dice "Por confirmar"; no entra a la Caja hasta que tenga fecha ---- */
+const _z27EstAntes224=_z27Est;
+_z27Est=function(c,l){ const r=_z27EstAntes224.apply(this,arguments);
+  return (l&&!l.f&&r&&r.pend>0.5&&r.t==='Programada')?Object.assign({},r,{k:'warn',t:'Por confirmar'}):r; };
+
+/* ---------------- actualización preparada: proveedor de China nuevo ---------------- */
+function _ztpProvNuevo(paso){ const k=(paso&&paso.k)||'';
+  if(!/^[a-z][a-z0-9]{1,15}$/.test(k)||_Z224BASE[k]||['magnum','tiba','otros','fijos'].indexOf(k)>=0){ _z2141Nota(paso,'no se agregó: clave "'+k+'" no sirve'); return false; }
+  _v2PlanesBase(); if(!PLANES.provs||typeof PLANES.provs!=='object') PLANES.provs={};
+  if(PLANES.provs[k]){ _z2141Nota(paso,'ya estaba'); return false; }
+  PLANES.provs[k]={n:paso.n||k.toUpperCase(),razon:paso.razon||'',pais:paso.pais||'China',mon:'USD',desde:paso.desde||_p14Iso(TODAY)};
+  _z224Sync(); return true; }
+/* una cuota sin fecha en el plan activo (los datos preparados PLANES_V solo traen cuotas con fecha) */
+function _ztpCuotaSinFecha(paso){ const c=_v3Cp(paso.cp); if(!c||c.act==='base'||c.act==='a'){ _z2141Nota(paso,'no se agregó: sin plan propio'); return false; }
+  const p=_v2Plan(c.id), v=p&&(p.versiones||[]).find(x=>x.id===c.act); if(!v){ _z2141Nota(paso,'no encontré el plan'); return false; }
+  const m=Math.round((+paso.m||0)*100)/100; if(!(m>0)){ _z2141Nota(paso,'sin monto'); return false; }
+  if((v.lineas||[]).some(l=>!l.fecha&&(l.dest||'')===(paso.dest||''))){ _z2141Nota(paso,'ya estaba'); return false; }
+  (v.lineas=v.lineas||[]).push({id:_v3Nid(),sem:'',fecha:'',monto:m,dest:paso.dest||''}); return true; }
+const _ztpUnoAntes224=_ztpUno;
+_ztpUno=async function(P,hecho){ const L=(P&&P.pasos)||[]; if(!L.some(p=>p.tipo==='provNuevo'||p.tipo==='cuotaSinFecha')) return _ztpUnoAntes224.apply(this,arguments);
+  L.filter(p=>p.tipo==='provNuevo').forEach(p=>{ _ztpProvNuevo(p); hecho.push(p.nombre); });   /* antes: el plan necesita al proveedor */
+  const r=await _ztpUnoAntes224.call(this,Object.assign({},P,{pasos:L.filter(p=>p.tipo!=='provNuevo'&&p.tipo!=='cuotaSinFecha')}),hecho);
+  L.filter(p=>p.tipo==='cuotaSinFecha').forEach(p=>{ _ztpCuotaSinFecha(p); hecho.push(p.nombre); });   /* después: el plan ya existe */
+  const k=_ztpLlave(P); if(CONFIG.cambios&&CONFIG.cambios[k]) CONFIG.cambios[k].pasos=hecho.slice(); return r; };
 </script>
 </body>
 </html>

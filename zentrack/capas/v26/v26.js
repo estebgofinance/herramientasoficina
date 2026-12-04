@@ -249,9 +249,10 @@ _p14Caja=function(){
   rows+=fila(tg('sale','Sale'),sal,{cls:'tot'});
   if(ab.sale){
     rows+=fila(tg('china','China'),R.china.v,{cls:'kid',fila:'china'});
-    if(ab.china){ const ks=['eagle','nexus','comp'], Z=()=>new Array(N).fill(0), nat=X.W.map((w,i)=>ks.reduce((a,k)=>a+((X.natProv[k]||[])[i]||0),0));
+    if(ab.china){ const ks=Object.keys(_V3PROV), Z=()=>new Array(N).fill(0), nat=X.W.map((w,i)=>ks.reduce((a,k)=>a+((X.natProv[k]||[])[i]||0),0));
       const resto=X.W.map((w,i)=>R.china.v[i]-nat[i]-ks.reduce((a,k)=>a+((X.chPlan[k]||[])[i]||0),0));
-      ks.forEach(k=>{ rows+=fila(esc4(_V3PROV[k]),X.chPlan[k]||Z(),{cls:'kid',pad:48,fte:fte(cpOf('pago:'+k))}); });
+      ks.forEach(k=>{ if(['eagle','nexus','comp'].indexOf(k)<0&&!(X.chPlan[k]||[]).some(v=>Math.abs(v)>0.5)) return;   /* v2.24: uno nuevo sale solo si tiene giros */
+        rows+=fila(esc4(_V3PROV[k]),X.chPlan[k]||Z(),{cls:'kid',pad:48,fte:fte(cpOf('pago:'+k))}); });
       rows+=fila('Vence según Andrés y el plan no cubre',nat,{cls:'kid',pad:48});
       if(resto.some(v=>Math.abs(v)>0.5)) rows+=fila('Sin asignar y lo que paga Finkargo',resto,{cls:'kid',pad:48}); }
     rows+=fila('Magnum',R.mag.v,{cls:'kid',fila:'mag',fte:fte(cpOf('pago:magnum'))})+fila('TIBA',R.tiba.v,{cls:'kid',fila:'tiba',fte:fte(cpOf('pago:tiba'))});
@@ -291,7 +292,7 @@ function _z26Grilla(){
   Object.keys(cli).forEach(n=>{ if(!C.some(c=>c.dir==='c'&&c.n===n)&&nz(cli[n])) filas.push({c:null,dir:'c',n,sub:'',w:cli[n].slice(),atr:0,auto:true,items:it(esInterno(n)?'sole':'ext')}); });
   const E=X.W.map((w,i)=>R.ext.v[i]+R.sole.v[i]), sE=X.W.map((w,i)=>filas.reduce((a,f)=>a+f.w[i],0));
   if(sE.some((v,i)=>Math.abs(v-E[i])>0.5)) filas.push({c:null,dir:'c',n:'Otros cobros',sub:'',w:E.map((v,i)=>v-sE[i]),atr:0,auto:true,items:it('ext')});
-  const nC=filas.length, ks=['eagle','nexus','comp'];
+  const nC=filas.length, ks=Object.keys(_V3PROV);
   ks.forEach(k=>{ const c=C.find(x=>x.id==='pago:'+k); const pl=(X.chPlan[k]||Z()).slice(), na=(X.natProv[k]||Z()).slice(), w=pl.map((v,i)=>v+na[i]);
     if(!c&&!nz(w)) return;
     const at=c?M.F.filter(x=>x.c===c&&!x.lock&&x.l&&x.w===-1):[], atr=at.reduce((a,x)=>a+Math.max(0,x.m-(+Re[x.l.id]||0)),0), sinReg=at.filter(x=>Re[x.l.id]==null||Re[x.l.id]==='').length;

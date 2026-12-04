@@ -8947,6 +8947,7 @@ function p14Calc(modo){
   }
   const chinaNat=row('china').v.slice();
   let planTot=0; const planProv={eagle:0,nexus:0,comp:0,sin:0}, chPlan={eagle:new Array(N).fill(0),nexus:new Array(N).fill(0),comp:new Array(N).fill(0),sin:new Array(N).fill(0)};
+  Object.keys(typeof _V3PROV==='object'?_V3PROV:{}).forEach(k=>{ if(planProv[k]==null){ planProv[k]=0; chPlan[k]=new Array(N).fill(0); } });   /* v2.24: proveedores de China nuevos */
   if(modo==='vence'){ if(venc>0){ R.china.v[0]+=venc; R.china.it[0]=vencIt.concat(R.china.it[0]); } }
   else { Object.keys(PLANCHINA).forEach(iso=>{ const v=_pcVal(iso), d=_p14D(iso), i=d?idx(d):N;
       Object.keys(v).forEach(k=>{ const n=+v[k]||0; if(!n||planProv[k]==null) return; planTot+=n; planProv[k]+=n;

@@ -1,7 +1,7 @@
 /* ===================================================================
    v2.23 · Pagos en pesos y TRM oficial de cada día
    Esteban (3-dic-2026): "cuando estoy marcando las cosas que se pagan, tenga esto en pesos". Al marcar "Pagado" en una
-   cuota de COP 1,200,000 el cuadro pedía US$ 344; a la TRM de otro día eso no da los mismos pesos y la cuota quedaba
+   cuota en pesos el cuadro pedía el monto en dólares; a la TRM de otro día eso no da los mismos pesos y la cuota quedaba
    con plata pendiente que nadie debe. Lo que pidió (respuestas 1-4 del 3-dic, punto 2 = A):
    - La TRM oficial vive en la herramienta y se actualiza sola: al abrir y al cambiar de día trae las publicadas por la
      Superfinanciera (datos.gov.co; si el navegador no puede, el servidor) y llena TODOS los días que falten, no solo hoy.

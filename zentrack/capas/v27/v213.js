@@ -119,7 +119,7 @@ function _z213DetHTML(c,r){
   else est=_z26tag('idle',nomV);
   const kp=[];
   if(cobro){ const t=ecTotales(c.n)||{}; kp.push('Te debe <b>'+_z26m(t.saldo||0)+'</b>'); kp.push('vencido <b>'+_z26m(t.vencido||0)+'</b>'); }
-  else if(r.china){ const D=c.deudas||[]; kp.push('Le debes <b>'+_z26m(D.reduce((a,x)=>a+x.m,0))+'</b> según Andrés'); if(r.sinP>0.5) kp.push('<span class="z13-crit">vencido sin acuerdo <b>'+_z26m(r.sinP)+'</b></span>'); }
+  else if(r.china&&!((PLANES.provs||{})[c.prov])){ const D=c.deudas||[]; kp.push('Le debes <b>'+_z26m(D.reduce((a,x)=>a+x.m,0))+'</b> según Andrés'); if(r.sinP>0.5) kp.push('<span class="z13-crit">vencido sin acuerdo <b>'+_z26m(r.sinP)+'</b></span>'); }
   else if(c.baseT) kp.push(esc4(c.baseT));
   kp.push((edit?'En el acuerdo ':'Programado ')+'<b>'+_z26m(V.tot)+'</b>'); if(edit) kp.push('Pendiente <b>'+_z26m(V.pend)+'</b>');
   const pastPend=V.L.some(x=>x.e.past&&x.e.pend>0.5);
